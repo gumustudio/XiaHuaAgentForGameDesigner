@@ -11,20 +11,13 @@
     <!-- 顶部栏：与 DeepSeek Harness 视觉规范统一的精简顶栏 -->
     <header class="top-header">
       <div class="header-left">
-        <button id="btn-config" class="pill-btn" type="button" title="当前配置">
+        <button id="btn-config" class="pill-btn" type="button" title="打开 DeepSeek Harness「游戏项目」设置页">
           <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
             <rect x="2.2" y="2.5" width="5.6" height="11" rx="1" />
             <path d="M7.8 6.2h5.2a1 1 0 0 1 1 1v6.3H7.8" />
             <path d="M4.2 5h1.6M4.2 7.5h1.6M4.2 10h1.6M10 9h1.6M10 11.2h1.6" />
           </svg>
-          <span>当前配置</span>
-        </button>
-
-        <button id="btn-settings" class="icon-btn" type="button" title="设置说明">
-          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="8" cy="8" r="2.2" />
-            <path d="M13.2 8a5.2 5.2 0 0 0-.08-.9l1.28-1-1.2-2.08-1.54.52a5.25 5.25 0 0 0-1.56-.9L9.82 2h-2.4l-.28 1.64a5.25 5.25 0 0 0-1.56.9l-1.54-.52L2.84 6.1l1.28 1a5.2 5.2 0 0 0 0 1.8l-1.28 1 1.2 2.08 1.54-.52c.48.38 1 .68 1.56.9L7.42 14h2.4l.28-1.64c.56-.22 1.08-.52 1.56-.9l1.54.52 1.2-2.08-1.28-1c.05-.3.08-.6.08-.9Z" />
-          </svg>
+          <span id="config-btn-label" class="pill-btn-label">当前配置</span>
         </button>
 
         <button id="btn-help" class="icon-btn" type="button" title="关于与路线图">
@@ -142,7 +135,7 @@
       <div class="meta-row"><span>默认模型</span><strong id="pop-model">zai-coding-cn / glm-5.3-flash</strong></div>
       <div class="meta-row"><span>本地端口</span><strong id="pop-port">-</strong></div>
       <div class="meta-row"><span>启动模式</span><strong id="pop-boot-mode">-</strong></div>
-      <div class="meta-row"><span>已载入插件</span><strong>xiahua-brand · xiahua-tables · xiahua-bootstrap</strong></div>
+      <div class="meta-row"><span>已载入插件</span><strong>xiahua-brand · xiahua-settings · xiahua-tables · xiahua-bootstrap</strong></div>
     </div>
     <div class="popover-actions">
       <button id="btn-reload-webview" class="ghost-btn" type="button">刷新界面</button>
@@ -153,7 +146,7 @@
     <pre id="pop-logs" class="popover-logs">等待日志输出...</pre>
   </div>
 
-  <!-- 通用轻量弹窗（当前配置 / 设置 / 帮助） -->
+  <!-- 通用轻量弹窗（关于与架构说明） -->
   <div id="modal-backdrop" class="modal-backdrop hidden">
     <div class="modal-card" role="dialog" aria-modal="true">
       <div class="modal-header">

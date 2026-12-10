@@ -1,0 +1,1833 @@
+/* global window, document, fetch */
+/**
+ * 虾滑 V2 原生设置插件 — DeepSeek Harness 客户端模块（./client）。
+ *
+ * 在 DeepSeek Harness 原生设置面板（settings.section）中注册两个一等页签：
+ * 1. 「游戏项目」（order: 2）：项目环境（Profile）管理 + 项目核心目录（表格文件夹 / 项目根目录 / 流程图目录）
+ * 2. 「策划表格」（order: 3）：快搜预热与索引（核心表勾选 / 开关 / 手动刷新）+ 表格简洁模式
+ */
+window.__ModuleLoader__.load({
+  id: 'xiahua-settings',
+  factory: (require) => {
+    var module = { exports: {} }
+    var exports = module.exports
+    Object.defineProperty(exports, Symbol.toStringTag, { value: 'Module' })
+
+    const React = require('react')
+    const h = React.createElement
+    const { useState, useEffect, useCallback, useMemo } = React
+
+    const SECTION_PROJECT_ID = 'xiahua-game-project'
+    const SECTION_TABLES_ID = 'xiahua-design-tables'
+    const API_BASE = '/xiahua/settings'
+
+    const PRESET_COLORS = [
+      { hex: '#D6E4F0', name: '淡蓝（默认）' },
+      { hex: '#DCFCE7', name: '淡绿' },
+      { hex: '#FEF3C7', name: '淡黄' },
+      { hex: '#FCE7F3', name: '淡粉' },
+      { hex: '#EDE9FE', name: '淡紫' },
+    ]
+
+    const inject = ['slots']
+
+    // ─── Icons ───────────────────────────────────────────────────────────────
+
+    function ProjectNavIcon({ size = 16 }) {
+      return h(
+        'svg',
+        {
+          width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+        h('path', { d: 'M2 4.3A1.5 1.5 0 0 1 3.5 2.8h3l1.3 1.5h4.7A1.5 1.5 0 0 1 14 5.8v5.9a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 11.7V4.3Z' }),
+        h('path', { d: 'M5.3 8.6h5.4M8 6.4v4.4' }),
+      )
+    }
+
+    function TablesNavIcon({ size = 16 }) {
+      return h(
+        'svg',
+        {
+          width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
+          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
+          'aria-hidden': 'true',
+        },
+        h('rect', { x: '2', y: '2.3', width: '12', height: '11.4', rx: '1.8' }),
+        h('path', { d: 'M2 5.9h12M2 9.8h12M6.2 5.9v7.8M10.2 5.9v7.8' }),
+      )
+    }
+
+    // ─── Shared Client Store over /api/xiahua/settings ───────────────────────
+
+    async function apiRequest(subPath, options = {}) {
+      const url = subPath ? `${API_BASE}/${subPath}` : API_BASE
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      })
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `请求失败 (${res.status})`)
+      }
+      return data
+    }
+
+    function createSharedSettingsStore() {
+      let state = {
+        loaded: false,
+        loading: false,
+        error: '',
+        storagePath: '',
+        settings: null,
+        activeProfile: null,
+        dirStatus: { excelExists: false, projectExists: false, flowchartExists: false },
+        tablesScan: { folder: '', exists: false, loading: false, files: [], truncated: false },
+      }
+      const listeners = new Set()
+      const emit = () => {
+        for (const fn of listeners) {
+          try { fn(state) } catch { /* ignore */ }
+        }
+      }
+      const setState = (patch) => {
+        state = { ...state, ...patch }
+        emit()
+      }
+
+      const applySnapshot = (data) => {
+        setState({
+          loaded: true,
+          loading: false,
+          error: '',
+          storagePath: data.storagePath || state.storagePath,
+          settings: data.settings,
+          activeProfile: data.activeProfile,
+          dirStatus: data.dirStatus || state.dirStatus,
+        })
+      }
+
+      const load = async () => {
+        setState({ loading: true, error: '' })
+        try {
+          const data = await apiRequest('')
+          applySnapshot(data)
+          return data
+        } catch (err) {
+          setState({ loading: false, error: err instanceof Error ? err.message : String(err) })
+          return null
+        }
+      }
+
+      const mutate = async (subPath, payload) => {
+        const data = await apiRequest(subPath, {
+          method: 'POST',
+          body: JSON.stringify(payload || {}),
+        })
+        applySnapshot(data)
+        return data
+      }
+
+      const scanTables = async (folderOverride) => {
+        const folder = folderOverride !== undefined
+          ? folderOverride
+          : (state.activeProfile?.excelFolder || '')
+        if (!folder) {
+          setState({ tablesScan: { folder: '', exists: false, loading: false, files: [], truncated: false } })
+          return
+        }
+        setState({ tablesScan: { ...state.tablesScan, folder, loading: true } })
+        try {
+          const data = await apiRequest(`tables?folder=${encodeURIComponent(folder)}`)
+          setState({
+            tablesScan: {
+              folder: data.excelFolder || folder,
+              exists: Boolean(data.exists),
+              loading: false,
+              files: Array.isArray(data.files) ? data.files : [],
+              truncated: Boolean(data.truncated),
+            },
+          })
+        } catch {
+          setState({ tablesScan: { folder, exists: false, loading: false, files: [], truncated: false } })
+        }
+      }
+
+      const pickDirectory = async (title, initialPath) => {
+        return apiRequest('pick-directory', {
+          method: 'POST',
+          body: JSON.stringify({ title, initialPath }),
+        })
+      }
+
+      return {
+        getSnapshot: () => state,
+        subscribe: (fn) => {
+          listeners.add(fn)
+          return () => { listeners.delete(fn) }
+        },
+        load,
+        mutate,
+        scanTables,
+        pickDirectory,
+      }
+    }
+
+    function useSharedSettings(store) {
+      const [snap, setSnap] = useState(() => store.getSnapshot())
+      useEffect(() => {
+        setSnap(store.getSnapshot())
+        const unsub = store.subscribe(setSnap)
+        if (!store.getSnapshot().loaded && !store.getSnapshot().loading) {
+          void store.load()
+        }
+        return unsub
+      }, [store])
+      return snap
+    }
+
+    function formatTime(iso) {
+      if (!iso) return '尚未刷新'
+      try {
+        const d = new Date(iso)
+        if (Number.isNaN(d.getTime())) return iso
+        const pad = (n) => String(n).padStart(2, '0')
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+      } catch {
+        return iso
+      }
+    }
+
+    function Switch({ checked, onChange, disabled, ariaLabel }) {
+      return h(
+        'button',
+        {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': Boolean(checked),
+          'aria-label': ariaLabel,
+          disabled: Boolean(disabled),
+          className: checked ? 'xhs-switch is-on' : 'xhs-switch',
+          onClick: () => onChange(!checked),
+        },
+        h('span', { className: 'xhs-switch-thumb' }),
+      )
+    }
+
+    // ─── Tab 1: 游戏项目（项目环境 Profile + 项目核心目录） ────────────────────
+
+    function createGameProjectSection(store) {
+      return function GameProjectSection() {
+        const snap = useSharedSettings(store)
+        const profile = snap.activeProfile
+        const profiles = snap.settings?.profiles || []
+
+        const [excelFolder, setExcelFolder] = useState('')
+        const [projectFolder, setProjectFolder] = useState('')
+        const [flowchartFolder, setFlowchartFolder] = useState('')
+        const [busy, setBusy] = useState(false)
+        const [pickingField, setPickingField] = useState('')
+        const [feedback, setFeedback] = useState({ kind: '', text: '' })
+
+        // Profile 动作子面板：'' | 'create' | 'rename' | 'overwrite' | 'delete'
+        const [actionMode, setActionMode] = useState('')
+        const [actionName, setActionName] = useState('')
+        const [copyFromCurrent, setCopyFromCurrent] = useState(false)
+        const [overwriteTargetId, setOverwriteTargetId] = useState('')
+
+        useEffect(() => {
+          if (!profile) return
+          setExcelFolder(profile.excelFolder || '')
+          setProjectFolder(profile.projectFolder || '')
+          setFlowchartFolder(profile.flowchartFolder || '')
+        }, [profile?.id, profile?.updatedAt])
+
+        const notify = useCallback((kind, text) => {
+          setFeedback({ kind, text })
+        }, [])
+
+        const dirDirty = Boolean(
+          profile && (
+            excelFolder.trim() !== (profile.excelFolder || '')
+            || projectFolder.trim() !== (profile.projectFolder || '')
+            || flowchartFolder.trim() !== (profile.flowchartFolder || '')
+          ),
+        )
+
+        const handleSwitch = async (nextId) => {
+          if (!nextId || nextId === profile?.id) return
+          setBusy(true)
+          setActionMode('')
+          try {
+            const res = await store.mutate('profile/switch', { profileId: nextId })
+            notify('ok', `已切换至「${res.activeProfile.name}」`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handleCreate = async () => {
+          const name = actionName.trim()
+          if (!name) {
+            notify('err', '请输入新环境名称')
+            return
+          }
+          setBusy(true)
+          try {
+            const res = await store.mutate('profile/create', { name, copyFromCurrent })
+            setActionMode('')
+            setActionName('')
+            notify('ok', `已新建并切换至「${res.activeProfile.name}」`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handleRename = async () => {
+          const name = actionName.trim()
+          if (!name || !profile) {
+            notify('err', '请输入新的环境名称')
+            return
+          }
+          setBusy(true)
+          try {
+            const res = await store.mutate('profile/rename', { profileId: profile.id, name })
+            setActionMode('')
+            setActionName('')
+            notify('ok', `已重命名为「${res.activeProfile.name}」`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handleOverwrite = async () => {
+          const targetId = overwriteTargetId || profile?.id
+          if (!targetId) return
+          setBusy(true)
+          try {
+            const res = await store.mutate('profile/overwrite', {
+              targetProfileId: targetId,
+              source: {
+                excelFolder: excelFolder.trim(),
+                projectFolder: projectFolder.trim(),
+                flowchartFolder: flowchartFolder.trim(),
+                quickSearchWarmup: profile?.quickSearchWarmup,
+                simpleMode: profile?.simpleMode,
+              },
+            })
+            setActionMode('')
+            notify('ok', `已将当前配置覆盖保存到「${res.activeProfile.name}」`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handleDelete = async () => {
+          if (!profile || profiles.length <= 1) return
+          setBusy(true)
+          try {
+            const oldName = profile.name
+            const res = await store.mutate('profile/delete', { profileId: profile.id })
+            setActionMode('')
+            notify('ok', `已删除「${oldName}」，当前环境：${res.activeProfile.name}`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handleSaveDirs = async () => {
+          if (!profile) return
+          setBusy(true)
+          try {
+            await store.mutate('profile/save', {
+              profileId: profile.id,
+              patch: {
+                excelFolder: excelFolder.trim(),
+                projectFolder: projectFolder.trim(),
+                flowchartFolder: flowchartFolder.trim(),
+              },
+            })
+            void store.scanTables(excelFolder.trim())
+            notify('ok', '项目核心目录已保存到本地')
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setBusy(false)
+          }
+        }
+
+        const handlePickDir = async (field, title, currentVal) => {
+          setPickingField(field)
+          try {
+            const res = await store.pickDirectory(title, currentVal)
+            if (res && !res.canceled && res.path) {
+              if (field === 'excel') setExcelFolder(res.path)
+              if (field === 'project') setProjectFolder(res.path)
+              if (field === 'flowchart') setFlowchartFolder(res.path)
+            } else if (res?.error) {
+              notify('err', res.error)
+            }
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setPickingField('')
+          }
+        }
+
+        const renderDirBadge = (val, existsFlag) => {
+          if (!val.trim()) return h('span', { className: 'xhs-badge' }, '未配置')
+          if (dirDirty) return h('span', { className: 'xhs-badge is-warn' }, '待保存')
+          return existsFlag
+            ? h('span', { className: 'xhs-badge is-ok' }, '目录有效')
+            : h('span', { className: 'xhs-badge is-err' }, '路径不存在')
+        }
+
+        if (!profile) {
+          return h(
+            'div',
+            { className: 'xhs-page' },
+            h('div', { className: 'xhs-loading' }, snap.error ? `加载设置失败：${snap.error}` : '正在加载游戏项目设置...'),
+          )
+        }
+
+        return h(
+          'div',
+          { className: 'xhs-page', 'data-xiahua-settings-page': SECTION_PROJECT_ID },
+          h(
+            'div',
+            { className: 'xhs-page-header' },
+            h('h2', { className: 'xhs-page-title' }, '游戏项目'),
+            h('p', { className: 'xhs-page-desc' }, '管理多项目 / 多分支环境及其核心目录配置，所有数据均保存在本地，不写入 Git 仓库。'),
+          ),
+
+          feedback.text
+            ? h(
+              'div',
+              { className: `xhs-banner ${feedback.kind === 'err' ? 'is-err' : 'is-ok'}` },
+              h('span', null, feedback.text),
+              h('button', { type: 'button', className: 'xhs-banner-close', onClick: () => setFeedback({ kind: '', text: '' }) }, '×'),
+            )
+            : null,
+
+          // ── 卡片 1：项目环境 (Profile) ──
+          h(
+            'section',
+            { className: 'xhs-card' },
+            h(
+              'div',
+              { className: 'xhs-card-head' },
+              h('div', { className: 'xhs-card-title' }, '项目环境（Profile）'),
+              h('div', { className: 'xhs-card-sub' }, `共 ${profiles.length} 套环境 · 支持新建、切换、改名、覆盖保存与删除`),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-profile-row' },
+              h(
+                'select',
+                {
+                  className: 'xhs-select',
+                  value: profile.id,
+                  disabled: busy,
+                  'aria-label': '选择当前项目环境',
+                  onChange: (e) => handleSwitch(e.target.value),
+                },
+                profiles.map((p) =>
+                  h('option', { key: p.id, value: p.id }, p.name),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'xhs-btn-group' },
+                h('button', {
+                  type: 'button',
+                  className: actionMode === 'create' ? 'xhs-btn is-active' : 'xhs-btn',
+                  disabled: busy,
+                  onClick: () => {
+                    setActionMode(actionMode === 'create' ? '' : 'create')
+                    setActionName('')
+                    setCopyFromCurrent(false)
+                  },
+                }, '+ 新建'),
+                h('button', {
+                  type: 'button',
+                  className: actionMode === 'rename' ? 'xhs-btn is-active' : 'xhs-btn',
+                  disabled: busy,
+                  onClick: () => {
+                    setActionMode(actionMode === 'rename' ? '' : 'rename')
+                    setActionName(profile.name)
+                  },
+                }, '改名'),
+                h('button', {
+                  type: 'button',
+                  className: actionMode === 'overwrite' ? 'xhs-btn is-active' : 'xhs-btn',
+                  disabled: busy,
+                  onClick: () => {
+                    setActionMode(actionMode === 'overwrite' ? '' : 'overwrite')
+                    setOverwriteTargetId(profile.id)
+                  },
+                }, '覆盖'),
+                h('button', {
+                  type: 'button',
+                  className: actionMode === 'delete' ? 'xhs-btn xhs-btn-danger is-active' : 'xhs-btn xhs-btn-danger',
+                  disabled: busy || profiles.length <= 1,
+                  title: profiles.length <= 1 ? '至少保留 1 套项目环境' : '删除当前项目环境',
+                  onClick: () => setActionMode(actionMode === 'delete' ? '' : 'delete'),
+                }, '删除'),
+              ),
+            ),
+
+            // 内联操作条：新建
+            actionMode === 'create'
+              ? h(
+                'div',
+                { className: 'xhs-inline-panel' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '输入新环境名称（例如：主线分支 / 海外服 / 新项目）',
+                  value: actionName,
+                  maxLength: 60,
+                  onChange: (e) => setActionName(e.target.value),
+                  onKeyDown: (e) => { if (e.key === 'Enter') handleCreate() },
+                }),
+                h(
+                  'label',
+                  { className: 'xhs-checkbox-label' },
+                  h('input', {
+                    type: 'checkbox',
+                    checked: copyFromCurrent,
+                    onChange: (e) => setCopyFromCurrent(e.target.checked),
+                  }),
+                  h('span', null, `复制「${profile.name}」的目录与核心表清单`),
+                ),
+                h(
+                  'div',
+                  { className: 'xhs-inline-actions' },
+                  h('button', { type: 'button', className: 'xhs-btn', onClick: () => setActionMode('') }, '取消'),
+                  h('button', { type: 'button', className: 'xhs-btn xhs-btn-primary', disabled: busy, onClick: handleCreate }, '确认新建'),
+                ),
+              )
+              : null,
+
+            // 内联操作条：改名
+            actionMode === 'rename'
+              ? h(
+                'div',
+                { className: 'xhs-inline-panel' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '输入新的环境名称',
+                  value: actionName,
+                  maxLength: 60,
+                  onChange: (e) => setActionName(e.target.value),
+                  onKeyDown: (e) => { if (e.key === 'Enter') handleRename() },
+                }),
+                h(
+                  'div',
+                  { className: 'xhs-inline-actions' },
+                  h('button', { type: 'button', className: 'xhs-btn', onClick: () => setActionMode('') }, '取消'),
+                  h('button', { type: 'button', className: 'xhs-btn xhs-btn-primary', disabled: busy, onClick: handleRename }, '保存名称'),
+                ),
+              )
+              : null,
+
+            // 内联操作条：覆盖保存
+            actionMode === 'overwrite'
+              ? h(
+                'div',
+                { className: 'xhs-inline-panel' },
+                h('div', { className: 'xhs-inline-tip' }, '将下方当前的目录与表格配置覆盖写入指定环境：'),
+                h(
+                  'select',
+                  {
+                    className: 'xhs-select',
+                    value: overwriteTargetId || profile.id,
+                    onChange: (e) => setOverwriteTargetId(e.target.value),
+                  },
+                  profiles.map((p) =>
+                    h('option', { key: p.id, value: p.id }, `${p.name}${p.id === profile.id ? '（当前）' : ''}`),
+                  ),
+                ),
+                h(
+                  'div',
+                  { className: 'xhs-inline-actions' },
+                  h('button', { type: 'button', className: 'xhs-btn', onClick: () => setActionMode('') }, '取消'),
+                  h('button', { type: 'button', className: 'xhs-btn xhs-btn-primary', disabled: busy, onClick: handleOverwrite }, '确认覆盖保存'),
+                ),
+              )
+              : null,
+
+            // 内联操作条：删除确认
+            actionMode === 'delete'
+              ? h(
+                'div',
+                { className: 'xhs-inline-panel is-danger' },
+                h('div', { className: 'xhs-inline-tip' }, `确认删除项目环境「${profile.name}」？此操作仅移除该环境配置，不会删除磁盘上的表格文件。`),
+                h(
+                  'div',
+                  { className: 'xhs-inline-actions' },
+                  h('button', { type: 'button', className: 'xhs-btn', onClick: () => setActionMode('') }, '取消'),
+                  h('button', { type: 'button', className: 'xhs-btn xhs-btn-danger-solid', disabled: busy, onClick: handleDelete }, '确认删除'),
+                ),
+              )
+              : null,
+
+            h('div', { className: 'xhs-storage-note', title: snap.storagePath }, `本地持久化文件：${snap.storagePath || '.dsh-home/xiahua-settings.json'}（已隔离，不入 Git 库）`),
+          ),
+
+          // ── 卡片 2：项目核心目录 ──
+          h(
+            'section',
+            { className: 'xhs-card' },
+            h(
+              'div',
+              { className: 'xhs-card-head' },
+              h('div', { className: 'xhs-card-title' }, '项目核心目录'),
+              h('div', { className: 'xhs-card-sub' }, `当前正在编辑「${profile.name}」绑定的目录，所有路径完全自由配置，不写死特定项目`),
+            ),
+
+            // 表格文件夹（核心）
+            h(
+              'div',
+              { className: 'xhs-field' },
+              h(
+                'div',
+                { className: 'xhs-field-label-row' },
+                h('label', { className: 'xhs-field-label' }, '表格文件夹', h('span', { className: 'xhs-required-tag' }, '核心')),
+                renderDirBadge(excelFolder, snap.dirStatus?.excelExists),
+              ),
+              h(
+                'div',
+                { className: 'xhs-path-row' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '例如：D:\\Projects\\MyGame\\Config\\Tables',
+                  value: excelFolder,
+                  onChange: (e) => setExcelFolder(e.target.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn',
+                  disabled: Boolean(pickingField),
+                  onClick: () => handlePickDir('excel', '选择策划表格文件夹（核心）', excelFolder),
+                }, pickingField === 'excel' ? '选择中...' : '浏览...'),
+              ),
+            ),
+
+            // 项目根目录（可选）
+            h(
+              'div',
+              { className: 'xhs-field' },
+              h(
+                'div',
+                { className: 'xhs-field-label-row' },
+                h('label', { className: 'xhs-field-label' }, '项目根目录', h('span', { className: 'xhs-opt-tag' }, '可选')),
+                renderDirBadge(projectFolder, snap.dirStatus?.projectExists),
+              ),
+              h(
+                'div',
+                { className: 'xhs-path-row' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '例如：D:\\Projects\\MyGame（供 Agent 理解项目上下文）',
+                  value: projectFolder,
+                  onChange: (e) => setProjectFolder(e.target.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn',
+                  disabled: Boolean(pickingField),
+                  onClick: () => handlePickDir('project', '选择项目根目录（可选）', projectFolder),
+                }, pickingField === 'project' ? '选择中...' : '浏览...'),
+              ),
+            ),
+
+            // 流程图目录（可选）
+            h(
+              'div',
+              { className: 'xhs-field' },
+              h(
+                'div',
+                { className: 'xhs-field-label-row' },
+                h('label', { className: 'xhs-field-label' }, '流程图目录', h('span', { className: 'xhs-opt-tag' }, '可选')),
+                renderDirBadge(flowchartFolder, snap.dirStatus?.flowchartExists),
+              ),
+              h(
+                'div',
+                { className: 'xhs-path-row' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '例如：D:\\Projects\\MyGame\\Design\\Flowcharts',
+                  value: flowchartFolder,
+                  onChange: (e) => setFlowchartFolder(e.target.value),
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn',
+                  disabled: Boolean(pickingField),
+                  onClick: () => handlePickDir('flowchart', '选择流程图目录（可选）', flowchartFolder),
+                }, pickingField === 'flowchart' ? '选择中...' : '浏览...'),
+              ),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-card-footer' },
+              h('span', { className: 'xhs-footer-hint' }, dirDirty ? '有未保存的目录修改' : '已与本地配置同步'),
+              h(
+                'div',
+                { className: 'xhs-btn-group' },
+                dirDirty
+                  ? h('button', {
+                    type: 'button',
+                    className: 'xhs-btn',
+                    onClick: () => {
+                      setExcelFolder(profile.excelFolder || '')
+                      setProjectFolder(profile.projectFolder || '')
+                      setFlowchartFolder(profile.flowchartFolder || '')
+                    },
+                  }, '还原')
+                  : null,
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn xhs-btn-primary',
+                  disabled: busy || !dirDirty,
+                  onClick: handleSaveDirs,
+                }, '保存目录配置'),
+              ),
+            ),
+          ),
+        )
+      }
+    }
+
+    // ─── Tab 2: 策划表格（快搜预热与索引 + 表格简洁模式） ─────────────────────
+
+    function createDesignTablesSection(store) {
+      return function DesignTablesSection() {
+        const snap = useSharedSettings(store)
+        const profile = snap.activeProfile
+        const tablesScan = snap.tablesScan
+
+        // 快搜预热状态
+        const [warmupEnabled, setWarmupEnabled] = useState(true)
+        const [warmupSelected, setWarmupSelected] = useState([])
+        const [warmupSearch, setWarmupSearch] = useState('')
+        const [manualWarmupFile, setManualWarmupFile] = useState('')
+        const [refreshingIndex, setRefreshingIndex] = useState(false)
+
+        // 表格简洁模式状态
+        const [userName, setUserName] = useState('')
+        const [autoOnlyMineFiles, setAutoOnlyMineFiles] = useState([])
+        const [manualOnlyMineFile, setManualOnlyMineFile] = useState('')
+        const [presetColor, setPresetColor] = useState('#D6E4F0')
+        const [firstHeaderRowHeight, setFirstHeaderRowHeight] = useState(130)
+        const [compactHeaderRowHeight, setCompactHeaderRowHeight] = useState(20)
+        const [ignoredSheetKeywords, setIgnoredSheetKeywords] = useState(['readme', '说明'])
+        const [newKeyword, setNewKeyword] = useState('')
+        const [disableResize, setDisableResize] = useState(true)
+
+        const [saving, setSaving] = useState(false)
+        const [feedback, setFeedback] = useState({ kind: '', text: '' })
+
+        useEffect(() => {
+          if (!profile) return
+          const w = profile.quickSearchWarmup || {}
+          const s = profile.simpleMode || {}
+          setWarmupEnabled(w.enabled !== false)
+          setWarmupSelected(Array.isArray(w.selectedFiles) ? w.selectedFiles : [])
+          setUserName(s.userName || '')
+          setAutoOnlyMineFiles(Array.isArray(s.autoOnlyMineFiles) ? s.autoOnlyMineFiles : [])
+          setPresetColor(s.presetColor || '#D6E4F0')
+          setFirstHeaderRowHeight(Number(s.firstHeaderRowHeight) || 130)
+          setCompactHeaderRowHeight(Number(s.compactHeaderRowHeight) || 20)
+          setIgnoredSheetKeywords(Array.isArray(s.ignoredSheetKeywords) ? s.ignoredSheetKeywords : ['readme', '说明'])
+          setDisableResize(s.disableResize !== false)
+        }, [profile?.id, profile?.updatedAt])
+
+        // 自动扫描当前活跃环境的表格目录以填充勾选清单
+        useEffect(() => {
+          if (!profile) return
+          if (tablesScan.folder !== (profile.excelFolder || '') && !tablesScan.loading) {
+            void store.scanTables(profile.excelFolder || '')
+          }
+        }, [profile?.id, profile?.excelFolder])
+
+        const allCandidateFiles = useMemo(() => {
+          const map = new Map()
+          for (const f of tablesScan.files || []) {
+            map.set(f.relPath, f)
+          }
+          for (const rel of warmupSelected) {
+            if (!map.has(rel)) {
+              const slash = rel.lastIndexOf('/')
+              const name = slash >= 0 ? rel.slice(slash + 1) : rel
+              const dot = name.lastIndexOf('.')
+              map.set(rel, { name, relPath: rel, ext: dot >= 0 ? name.slice(dot + 1).toUpperCase() : 'TBL', manual: true })
+            }
+          }
+          return [...map.values()].sort((a, b) => a.relPath.localeCompare(b.relPath, 'zh-CN', { numeric: true }))
+        }, [tablesScan.files, warmupSelected])
+
+        const filteredCandidates = useMemo(() => {
+          const q = warmupSearch.trim().toLowerCase()
+          if (!q) return allCandidateFiles
+          return allCandidateFiles.filter((f) => f.relPath.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
+        }, [allCandidateFiles, warmupSearch])
+
+        const warmupSelectedSet = useMemo(() => new Set(warmupSelected), [warmupSelected])
+
+        const toggleWarmupFile = (relPath) => {
+          setWarmupSelected((prev) =>
+            prev.includes(relPath) ? prev.filter((item) => item !== relPath) : [...prev, relPath],
+          )
+        }
+
+        const addManualWarmup = () => {
+          const cleaned = manualWarmupFile.trim().replace(/\\/g, '/').replace(/^\/+/, '')
+          if (!cleaned) return
+          setWarmupSelected((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]))
+          setManualWarmupFile('')
+        }
+
+        const addKeyword = () => {
+          const kw = newKeyword.trim()
+          if (!kw) return
+          setIgnoredSheetKeywords((prev) => (prev.includes(kw) ? prev : [...prev, kw]))
+          setNewKeyword('')
+        }
+
+        const addOnlyMineFile = (filePath) => {
+          const cleaned = String(filePath || '').trim().replace(/\\/g, '/').replace(/^\/+/, '')
+          if (!cleaned) return
+          setAutoOnlyMineFiles((prev) => (prev.includes(cleaned) ? prev : [...prev, cleaned]))
+          setManualOnlyMineFile('')
+        }
+
+        const saveAllTableSettings = async () => {
+          if (!profile) return
+          setSaving(true)
+          try {
+            await store.mutate('profile/save', {
+              profileId: profile.id,
+              patch: {
+                quickSearchWarmup: {
+                  enabled: warmupEnabled,
+                  selectedFiles: warmupSelected,
+                },
+                simpleMode: {
+                  userName: userName.trim(),
+                  autoOnlyMineFiles,
+                  presetColor,
+                  firstHeaderRowHeight: Math.max(40, Number(firstHeaderRowHeight) || 130),
+                  compactHeaderRowHeight: Math.max(16, Number(compactHeaderRowHeight) || 20),
+                  ignoredSheetKeywords,
+                  disableResize,
+                },
+              },
+            })
+            setFeedback({ kind: 'ok', text: `已保存「${profile.name}」的策划表格设置` })
+          } catch (err) {
+            setFeedback({ kind: 'err', text: err instanceof Error ? err.message : String(err) })
+          } finally {
+            setSaving(false)
+          }
+        }
+
+        const handleRefreshIndex = async () => {
+          if (!profile) return
+          setRefreshingIndex(true)
+          try {
+            // 先落盘当前勾选再刷新索引统计
+            await store.mutate('profile/save', {
+              profileId: profile.id,
+              patch: { quickSearchWarmup: { enabled: warmupEnabled, selectedFiles: warmupSelected } },
+            })
+            const res = await store.mutate('index/refresh', {})
+            void store.scanTables(profile.excelFolder || '')
+            const r = res.refreshResult
+            if (!r?.exists) {
+              setFeedback({ kind: 'err', text: '当前环境尚未配置有效的「表格文件夹」，请先到「游戏项目」页签设置' })
+            } else {
+              setFeedback({
+                kind: 'ok',
+                text: `索引已刷新：已校验 ${r.indexedCount} 张核心表（目录共发现 ${r.totalTables} 张表）`,
+              })
+            }
+          } catch (err) {
+            setFeedback({ kind: 'err', text: err instanceof Error ? err.message : String(err) })
+          } finally {
+            setRefreshingIndex(false)
+          }
+        }
+
+        if (!profile) {
+          return h(
+            'div',
+            { className: 'xhs-page' },
+            h('div', { className: 'xhs-loading' }, snap.error ? `加载设置失败：${snap.error}` : '正在加载策划表格设置...'),
+          )
+        }
+
+        const warmupMeta = profile.quickSearchWarmup || {}
+
+        return h(
+          'div',
+          { className: 'xhs-page', 'data-xiahua-settings-page': SECTION_TABLES_ID },
+          h(
+            'div',
+            { className: 'xhs-page-header' },
+            h('h2', { className: 'xhs-page-title' }, '策划表格'),
+            h('p', { className: 'xhs-page-desc' }, `当前项目环境：「${profile.name}」 · 配置快搜预热索引与表格简洁浏览习惯`),
+          ),
+
+          feedback.text
+            ? h(
+              'div',
+              { className: `xhs-banner ${feedback.kind === 'err' ? 'is-err' : 'is-ok'}` },
+              h('span', null, feedback.text),
+              h('button', { type: 'button', className: 'xhs-banner-close', onClick: () => setFeedback({ kind: '', text: '' }) }, '×'),
+            )
+            : null,
+
+          // ── 卡片 1：快搜预热与索引 ──
+          h(
+            'section',
+            { className: 'xhs-card' },
+            h(
+              'div',
+              { className: 'xhs-row-between' },
+              h(
+                'div',
+                null,
+                h('div', { className: 'xhs-card-title' }, '快搜预热与索引'),
+                h('div', { className: 'xhs-card-sub' }, '勾选需后台预建单元格级持久化索引的核心表，支持开关控制与手动刷新索引'),
+              ),
+              h(Switch, {
+                checked: warmupEnabled,
+                onChange: setWarmupEnabled,
+                ariaLabel: '开启快搜预热索引',
+              }),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-index-status-bar' },
+              h(
+                'span',
+                { className: 'xhs-index-status-text' },
+                warmupMeta.lastRefreshedAt
+                  ? `上次刷新：${formatTime(warmupMeta.lastRefreshedAt)} · 已校验 ${warmupMeta.lastIndexedCount || 0} 张（目录共 ${warmupMeta.lastTotalTables || 0} 张）`
+                  : (profile.excelFolder ? `已绑定目录：${profile.excelFolder}` : '尚未配置表格文件夹（可在「游戏项目」页签绑定）'),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn',
+                disabled: refreshingIndex || saving,
+                onClick: handleRefreshIndex,
+              }, refreshingIndex ? '刷新中...' : '手动刷新索引'),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-checklist-toolbar' },
+              h('input', {
+                type: 'text',
+                className: 'xhs-input xhs-input-sm',
+                placeholder: '筛选核心表...',
+                value: warmupSearch,
+                onChange: (e) => setWarmupSearch(e.target.value),
+              }),
+              h('span', { className: 'xhs-count-pill' }, `已勾选 ${warmupSelected.length} 张`),
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn xhs-btn-sm',
+                disabled: filteredCandidates.length === 0,
+                onClick: () => {
+                  const merged = new Set(warmupSelected)
+                  for (const f of filteredCandidates) merged.add(f.relPath)
+                  setWarmupSelected([...merged])
+                },
+              }, '全选'),
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn xhs-btn-sm',
+                disabled: warmupSelected.length === 0,
+                onClick: () => setWarmupSelected([]),
+              }, '清空'),
+            ),
+
+            h(
+              'div',
+              { className: warmupEnabled ? 'xhs-checklist-box' : 'xhs-checklist-box is-dimmed' },
+              tablesScan.loading
+                ? h('div', { className: 'xhs-checklist-empty' }, '正在扫描表格文件夹...')
+                : filteredCandidates.length === 0
+                  ? h(
+                    'div',
+                    { className: 'xhs-checklist-empty' },
+                    profile.excelFolder
+                      ? (warmupSearch ? `未找到包含「${warmupSearch}」的表格` : '当前表格文件夹内未发现 .xlsx / .csv 文件')
+                      : '尚未绑定表格文件夹；你可以先到「游戏项目」配置目录，或在下方手动添加表名',
+                  )
+                  : filteredCandidates.slice(0, 200).map((file) =>
+                    h(
+                      'label',
+                      { key: file.relPath, className: 'xhs-checklist-item', title: file.relPath },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: warmupSelectedSet.has(file.relPath),
+                        onChange: () => toggleWarmupFile(file.relPath),
+                      }),
+                      h('span', { className: 'xhs-checklist-name' }, file.relPath),
+                      h('span', { className: 'xhs-ext-tag' }, file.ext),
+                    ),
+                  ),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-path-row' },
+              h('input', {
+                type: 'text',
+                className: 'xhs-input xhs-input-sm',
+                placeholder: '手动添加核心表相对路径（如：Skill/SkillConfig.xlsx）',
+                value: manualWarmupFile,
+                onChange: (e) => setManualWarmupFile(e.target.value),
+                onKeyDown: (e) => { if (e.key === 'Enter') addManualWarmup() },
+              }),
+              h('button', { type: 'button', className: 'xhs-btn xhs-btn-sm', onClick: addManualWarmup }, '+ 添加'),
+            ),
+          ),
+
+          // ── 卡片 2：表格简洁模式 ──
+          h(
+            'section',
+            { className: 'xhs-card' },
+            h(
+              'div',
+              { className: 'xhs-card-head' },
+              h('div', { className: 'xhs-card-title' }, '表格简洁模式'),
+              h('div', { className: 'xhs-card-sub' }, '配置策划日常读表与改表的个人视图偏好（使用者归属、高亮色、表头行高、Sheet 过滤与防误触）'),
+            ),
+
+            // 使用者名称 + 负责行高亮色
+            h(
+              'div',
+              { className: 'xhs-grid-2' },
+              h(
+                'div',
+                { className: 'xhs-field' },
+                h('label', { className: 'xhs-field-label' }, '使用者名称'),
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input',
+                  placeholder: '输入你的策划署名 / 负责人名称',
+                  value: userName,
+                  onChange: (e) => setUserName(e.target.value),
+                }),
+              ),
+              h(
+                'div',
+                { className: 'xhs-field' },
+                h('label', { className: 'xhs-field-label' }, '负责行高亮色'),
+                h(
+                  'div',
+                  { className: 'xhs-color-row' },
+                  PRESET_COLORS.map((c) =>
+                    h('button', {
+                      key: c.hex,
+                      type: 'button',
+                      className: presetColor.toUpperCase() === c.hex ? 'xhs-swatch is-selected' : 'xhs-swatch',
+                      style: { backgroundColor: c.hex },
+                      title: `${c.name} (${c.hex})`,
+                      onClick: () => setPresetColor(c.hex),
+                    }),
+                  ),
+                  h('input', {
+                    type: 'color',
+                    className: 'xhs-color-picker',
+                    value: /^#[0-9a-fA-F]{6}$/.test(presetColor) ? presetColor : '#D6E4F0',
+                    title: '自定义高亮色',
+                    onChange: (e) => setPresetColor(e.target.value.toUpperCase()),
+                  }),
+                  h('span', { className: 'xhs-color-preview', style: { backgroundColor: presetColor } }, presetColor),
+                ),
+              ),
+            ),
+
+            // 表头行高（第 1 行 / 2-5 行）
+            h(
+              'div',
+              { className: 'xhs-grid-2' },
+              h(
+                'div',
+                { className: 'xhs-field' },
+                h('label', { className: 'xhs-field-label' }, '表头第 1 行行高 (px)'),
+                h('input', {
+                  type: 'number',
+                  className: 'xhs-input',
+                  min: 40,
+                  max: 400,
+                  step: 2,
+                  value: firstHeaderRowHeight,
+                  onChange: (e) => setFirstHeaderRowHeight(Number(e.target.value)),
+                }),
+              ),
+              h(
+                'div',
+                { className: 'xhs-field' },
+                h('label', { className: 'xhs-field-label' }, '表头 2-5 行行高 (px)'),
+                h('input', {
+                  type: 'number',
+                  className: 'xhs-input',
+                  min: 16,
+                  max: 120,
+                  step: 1,
+                  value: compactHeaderRowHeight,
+                  onChange: (e) => setCompactHeaderRowHeight(Number(e.target.value)),
+                }),
+              ),
+            ),
+
+            // 禁用行列宽高拖拽
+            h(
+              'div',
+              { className: 'xhs-row-between xhs-row-bordered' },
+              h(
+                'div',
+                null,
+                h('div', { className: 'xhs-field-label' }, '禁用行列宽高拖拽'),
+                h('div', { className: 'xhs-card-sub' }, '防止在表头边缘点击筛选或复制时误触改变列宽/行高'),
+              ),
+              h(Switch, {
+                checked: disableResize,
+                onChange: setDisableResize,
+                ariaLabel: '禁用行列宽高拖拽',
+              }),
+            ),
+
+            // 忽略 Sheet 关键词
+            h(
+              'div',
+              { className: 'xhs-field' },
+              h('label', { className: 'xhs-field-label' }, '忽略 Sheet 关键词'),
+              h(
+                'div',
+                { className: 'xhs-tag-list' },
+                ignoredSheetKeywords.length === 0
+                  ? h('span', { className: 'xhs-tag-empty' }, '暂无忽略关键词')
+                  : ignoredSheetKeywords.map((kw) =>
+                    h(
+                      'span',
+                      { key: kw, className: 'xhs-tag' },
+                      h('span', null, kw),
+                      h('button', {
+                        type: 'button',
+                        className: 'xhs-tag-remove',
+                        onClick: () => setIgnoredSheetKeywords((prev) => prev.filter((item) => item !== kw)),
+                      }, '×'),
+                    ),
+                  ),
+              ),
+              h(
+                'div',
+                { className: 'xhs-path-row' },
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input xhs-input-sm',
+                  placeholder: '输入要忽略的 Sheet 名称关键词（如：注释、备份、Template）',
+                  value: newKeyword,
+                  onChange: (e) => setNewKeyword(e.target.value),
+                  onKeyDown: (e) => { if (e.key === 'Enter') addKeyword() },
+                }),
+                h('button', { type: 'button', className: 'xhs-btn xhs-btn-sm', onClick: addKeyword }, '+ 添加'),
+              ),
+            ),
+
+            // 自动「只看自己」表格清单
+            h(
+              'div',
+              { className: 'xhs-field' },
+              h('label', { className: 'xhs-field-label' }, '自动「只看自己」表格清单'),
+              h(
+                'div',
+                { className: 'xhs-tag-list' },
+                autoOnlyMineFiles.length === 0
+                  ? h('span', { className: 'xhs-tag-empty' }, '暂未指定表格（打开时默认显示全部行）')
+                  : autoOnlyMineFiles.map((file) =>
+                    h(
+                      'span',
+                      { key: file, className: 'xhs-tag' },
+                      h('span', { title: file }, file),
+                      h('button', {
+                        type: 'button',
+                        className: 'xhs-tag-remove',
+                        onClick: () => setAutoOnlyMineFiles((prev) => prev.filter((item) => item !== file)),
+                      }, '×'),
+                    ),
+                  ),
+              ),
+              h(
+                'div',
+                { className: 'xhs-path-row' },
+                tablesScan.files.length > 0
+                  ? h(
+                    'select',
+                    {
+                      className: 'xhs-select xhs-select-sm',
+                      value: '',
+                      onChange: (e) => {
+                        if (e.target.value) addOnlyMineFile(e.target.value)
+                      },
+                    },
+                    h('option', { value: '' }, '从表格目录快速添加...'),
+                    tablesScan.files.slice(0, 300).map((f) =>
+                      h('option', { key: f.relPath, value: f.relPath }, f.relPath),
+                    ),
+                  )
+                  : null,
+                h('input', {
+                  type: 'text',
+                  className: 'xhs-input xhs-input-sm',
+                  placeholder: '或手动输入表格路径（如：Item/ItemConfig.xlsx）',
+                  value: manualOnlyMineFile,
+                  onChange: (e) => setManualOnlyMineFile(e.target.value),
+                  onKeyDown: (e) => { if (e.key === 'Enter') addOnlyMineFile(manualOnlyMineFile) },
+                }),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn xhs-btn-sm',
+                  onClick: () => addOnlyMineFile(manualOnlyMineFile),
+                }, '+ 添加'),
+              ),
+            ),
+
+            h(
+              'div',
+              { className: 'xhs-card-footer' },
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn',
+                onClick: () => {
+                  setPresetColor('#D6E4F0')
+                  setFirstHeaderRowHeight(130)
+                  setCompactHeaderRowHeight(20)
+                  setIgnoredSheetKeywords(['readme', '说明'])
+                  setDisableResize(true)
+                },
+              }, '恢复简洁模式默认'),
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn xhs-btn-primary',
+                disabled: saving,
+                onClick: saveAllTableSettings,
+              }, saving ? '保存中...' : '保存策划表格设置'),
+            ),
+          ),
+        )
+      }
+    }
+
+    // ─── Plugin Apply ────────────────────────────────────────────────────────
+
+    function apply(ctx) {
+      const store = createSharedSettingsStore()
+      // 预拉取一次本地配置，便于顶栏「当前配置」实时展示当前活跃环境名
+      void store.load()
+
+      const GameProjectSection = createGameProjectSection(store)
+      const DesignTablesSection = createDesignTablesSection(store)
+
+      // 1. 注册「游戏项目」设置页签 + 图标
+      ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: SECTION_PROJECT_ID,
+        order: 2,
+        label: () => '游戏项目',
+      }, GameProjectSection)), 'xiahua-settings: game project section')
+
+      ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon',
+        id: SECTION_PROJECT_ID,
+      }, ProjectNavIcon)), 'xiahua-settings: game project icon')
+
+      // 2. 注册「策划表格」设置页签 + 图标
+      ctx.effect(() => ctx.slots.inject('settings.section', () => ctx.slots.register({
+        name: 'settings.section',
+        id: SECTION_TABLES_ID,
+        order: 3,
+        label: () => '策划表格',
+      }, DesignTablesSection)), 'xiahua-settings: design tables section')
+
+      ctx.effect(() => ctx.slots.inject('settings.section.icon', () => ctx.slots.register({
+        name: 'settings.section.icon',
+        id: SECTION_TABLES_ID,
+      }, TablesNavIcon)), 'xiahua-settings: design tables icon')
+
+      // 3. 暴露轻量桥接，供顶栏「当前配置」胶囊读取活跃环境名并直达对应设置页签
+      ctx.effect(() => {
+        const TAB_LABELS = {
+          [SECTION_PROJECT_ID]: '游戏项目',
+          [SECTION_TABLES_ID]: '策划表格',
+        }
+
+        const selectNavByLabel = (label, retriesLeft) => {
+          const modal = document.querySelector('[data-shortcut-modal="settings"]')
+          if (!modal) {
+            if (retriesLeft > 0) setTimeout(() => selectNavByLabel(label, retriesLeft - 1), 60)
+            return
+          }
+          const buttons = Array.from(modal.querySelectorAll('nav button'))
+          const target = buttons.find((b) => (b.textContent || '').trim() === label)
+          if (target) {
+            target.click()
+          } else if (retriesLeft > 0) {
+            setTimeout(() => selectNavByLabel(label, retriesLeft - 1), 60)
+          }
+        }
+
+        const bridge = {
+          getActiveProfile() {
+            const p = store.getSnapshot().activeProfile
+            if (!p) return null
+            return {
+              id: p.id,
+              name: p.name,
+              excelFolder: p.excelFolder,
+              projectFolder: p.projectFolder,
+              flowchartFolder: p.flowchartFolder,
+            }
+          },
+          openSettingsTab(sectionId = SECTION_PROJECT_ID) {
+            const label = TAB_LABELS[sectionId] || '游戏项目'
+            const existingModal = document.querySelector('[data-shortcut-modal="settings"]')
+            if (!existingModal) {
+              const trigger = document.querySelector('button[aria-haspopup="dialog"][aria-label*="设置"], button[aria-haspopup="dialog"][aria-label*="Settings"]')
+                || Array.from(document.querySelectorAll('button[aria-haspopup="dialog"]')).find((b) =>
+                  /设置|Settings/i.test(b.textContent || b.getAttribute('aria-label') || ''),
+                )
+              if (trigger) trigger.click()
+            }
+            setTimeout(() => selectNavByLabel(label, 20), 40)
+            return { ok: true, target: label }
+          },
+        }
+        window.__XIAHUA_SETTINGS_BRIDGE__ = bridge
+        return () => {
+          if (window.__XIAHUA_SETTINGS_BRIDGE__ === bridge) {
+            delete window.__XIAHUA_SETTINGS_BRIDGE__
+          }
+        }
+      }, 'xiahua-settings: bridge')
+    }
+
+    exports.inject = inject
+    exports.apply = apply
+    return module.exports
+  },
+  meta: () => ({
+    stylesheets: {
+      'xiahua-settings.css': {
+        text: () => `
+.xhs-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 2px 2px 24px;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family);
+}
+.xhs-page,
+.xhs-page *,
+.xhs-page *::before,
+.xhs-page *::after {
+  box-sizing: border-box;
+}
+.xhs-loading {
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 13px;
+}
+.xhs-page-header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.xhs-page-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-page-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border-radius: var(--dsw-radius-md);
+  font-size: 12.5px;
+}
+.xhs-banner.is-ok {
+  background: var(--dsw-alias-state-success-tertiary);
+  color: var(--dsw-alias-state-success-primary);
+}
+.xhs-banner.is-err {
+  background: var(--dsw-alias-state-error-tertiary);
+  color: var(--dsw-alias-state-error-primary);
+}
+.xhs-banner-close {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 15px;
+  cursor: pointer;
+  padding: 0 4px;
+}
+.xhs-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-specific-sidebar-fill));
+  border: 0.5px solid var(--dsw-alias-border-l2);
+}
+.xhs-card-head {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.xhs-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-card-sub {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhs-profile-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.xhs-btn-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.xhs-select,
+.xhs-input {
+  height: 32px;
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+  transition: border-color 0.12s var(--ds-ease-in-out);
+}
+.xhs-select {
+  min-width: 180px;
+  flex: 1 1 180px;
+}
+.xhs-input {
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.xhs-input-sm,
+.xhs-select-sm {
+  height: 29px;
+  font-size: 12px;
+}
+.xhs-select:focus,
+.xhs-input:focus {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+.xhs-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-input-major);
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s var(--ds-ease-in-out), border-color 0.12s var(--ds-ease-in-out);
+}
+.xhs-btn:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+  border-color: var(--dsw-alias-border-l3);
+}
+.xhs-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.xhs-btn.is-active {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+  border-color: transparent;
+}
+.xhs-btn-sm {
+  height: 29px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+.xhs-btn-primary {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  border-color: transparent;
+}
+.xhs-btn-primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+  border-color: transparent;
+}
+.xhs-btn-danger {
+  color: var(--dsw-alias-state-error-primary);
+}
+.xhs-btn-danger:hover:not(:disabled) {
+  background: var(--dsw-alias-state-error-tertiary);
+  border-color: transparent;
+}
+.xhs-btn-danger-solid {
+  background: var(--dsw-alias-state-error-primary);
+  color: #ffffff;
+  border-color: transparent;
+}
+.xhs-btn-danger-solid:hover:not(:disabled) {
+  opacity: 0.9;
+  background: var(--dsw-alias-state-error-primary);
+}
+.xhs-inline-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-specific-sidebar-fill);
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.xhs-inline-panel.is-danger {
+  border-color: var(--dsw-alias-state-error-tertiary);
+}
+.xhs-inline-tip {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-inline-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.xhs-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+}
+.xhs-storage-note {
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-caption);
+  word-break: break-all;
+}
+.xhs-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.xhs-field-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.xhs-field-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-required-tag,
+.xhs-opt-tag,
+.xhs-badge,
+.xhs-count-pill,
+.xhs-ext-tag {
+  font-size: 10.5px;
+  font-weight: 500;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  corner-shape: round;
+  white-space: nowrap;
+}
+.xhs-required-tag {
+  background: var(--dsw-alias-state-business-tertiary);
+  color: var(--dsw-alias-state-business-primary);
+}
+.xhs-opt-tag,
+.xhs-badge,
+.xhs-count-pill,
+.xhs-ext-tag {
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-badge.is-ok {
+  background: var(--dsw-alias-state-success-tertiary);
+  color: var(--dsw-alias-state-success-primary);
+}
+.xhs-badge.is-warn {
+  background: var(--dsw-alias-state-warn-tertiary);
+  color: var(--dsw-alias-state-warn-label);
+}
+.xhs-badge.is-err {
+  background: var(--dsw-alias-state-error-tertiary);
+  color: var(--dsw-alias-state-error-primary);
+}
+.xhs-path-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xhs-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+.xhs-footer-hint {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhs-row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.xhs-row-bordered {
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-specific-sidebar-fill);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+}
+.xhs-switch {
+  position: relative;
+  flex: none;
+  width: 36px;
+  height: 20px;
+  border: none;
+  border-radius: 9999px;
+  corner-shape: round;
+  background: var(--dsw-alias-border-l3);
+  cursor: pointer;
+  padding: 2px;
+  transition: background 0.16s var(--ds-ease-in-out);
+}
+.xhs-switch.is-on {
+  background: var(--dsw-alias-state-business-primary);
+}
+.xhs-switch-thumb {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  corner-shape: round;
+  background: #ffffff;
+  transition: transform 0.16s var(--ds-ease-in-out);
+}
+.xhs-switch.is-on .xhs-switch-thumb {
+  transform: translateX(16px);
+}
+.xhs-index-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-specific-sidebar-fill);
+  border: 0.5px solid var(--dsw-alias-border-l1);
+}
+.xhs-index-status-text {
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhs-checklist-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.xhs-checklist-box {
+  max-height: 190px;
+  overflow-y: auto;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  padding: 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.xhs-checklist-box.is-dimmed {
+  opacity: 0.58;
+}
+.xhs-checklist-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+  font-size: 12px;
+}
+.xhs-checklist-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.xhs-checklist-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhs-checklist-empty {
+  padding: 22px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dsw-alias-label-caption);
+}
+.xhs-grid-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 14px;
+}
+.xhs-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-height: 32px;
+}
+.xhs-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  corner-shape: round;
+  border: 1.5px solid var(--dsw-alias-border-l2);
+  cursor: pointer;
+  padding: 0;
+}
+.xhs-swatch.is-selected {
+  border-color: var(--dsw-alias-state-business-primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 28%, transparent);
+}
+.xhs-color-picker {
+  width: 26px;
+  height: 24px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+  padding: 1px;
+}
+.xhs-color-preview {
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  corner-shape: round;
+  color: #1e293b;
+  border: 0.5px solid rgba(0, 0, 0, 0.1);
+}
+.xhs-tag-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 26px;
+  align-items: center;
+}
+.xhs-tag-empty {
+  font-size: 12px;
+  color: var(--dsw-alias-label-caption);
+}
+.xhs-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  corner-shape: round;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  max-width: 100%;
+}
+.xhs-tag > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+.xhs-tag-remove {
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+  font-size: 13px;
+  line-height: 1;
+  padding: 0 1px;
+}
+.xhs-tag-remove:hover {
+  color: var(--dsw-alias-state-error-primary);
+}
+`,
+      },
+    },
+  }),
+})

@@ -1,0 +1,21 @@
+{
+  "name": "xiahua-settings",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 原生设置插件（将「游戏项目」与「策划表格」两个页签直接融入 DeepSeek Harness 设置面板）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}

@@ -22,6 +22,7 @@ function parseArgValue(flag) {
 const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
 const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
 const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
+const SMOKE_SETTINGS_TAB = parseArgValue('--smoke-settings-tab');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
 
 // 单实例锁：再次双击启动脚本时直接秒唤托盘中的既有窗口，零等待不重拉 DSH
@@ -406,14 +407,15 @@ ipcMain.handle('xiahua:quit-app', () => {
 });
 
 ipcMain.handle('xiahua:get-meta', () => ({
-  version: '2.0.0-m0.3',
-  milestone: 'M0.5 · DeepSeek Harness 原生融合（极速启动 + 托盘秒开）',
+  version: '2.0.0-m0.4',
+  milestone: 'M0.6 · DeepSeek Harness 原生融合（游戏项目与策划表格设置已迁入）',
   mainRoot: MAIN_ROOT,
   dshHome: DSH_HOME,
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
   smokeOpenTables: SMOKE_OPEN_TABLES,
   smokeNewChat: SMOKE_NEW_CHAT,
+  smokeSettingsTab: SMOKE_SETTINGS_TAB,
 }));
 
 ipcMain.handle('xiahua:open-external', async (_event, targetUrl) => {

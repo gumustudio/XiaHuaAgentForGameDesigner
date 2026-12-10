@@ -233,6 +233,7 @@ body {
   justify-content: center;
   gap: 6px;
   height: 30px;
+  max-width: 240px;
   padding: 0 11px;
   border: 1px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
@@ -245,6 +246,12 @@ body {
   transition:
     background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.pill-btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .pill-btn:hover {

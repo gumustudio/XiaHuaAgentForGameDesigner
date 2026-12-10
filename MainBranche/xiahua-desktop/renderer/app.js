@@ -4,7 +4,7 @@
   const els = {
     // Header
     btnConfig: document.getElementById('btn-config'),
-    btnSettings: document.getElementById('btn-settings'),
+    configBtnLabel: document.getElementById('config-btn-label'),
     btnHelp: document.getElementById('btn-help'),
     btnToggleTables: document.getElementById('btn-toggle-tables'),
     headerTableSearch: document.getElementById('header-table-search'),
@@ -58,6 +58,8 @@
     patchFile: '',
     defaultModel: 'zai-coding-cn / glm-5.3-flash',
     smokeOpenTables: false,
+    smokeNewChat: false,
+    smokeSettingsTab: '',
   };
   let loadedDshUrl = '';
   let webviewNotifiedReady = false;
@@ -160,13 +162,17 @@
     }
   }
 
-  // 自动同步 DSH 的深浅主题 + 右侧「表格文件」激活态
+  // 自动同步 DSH 的深浅主题 + 右侧「表格文件」激活态 + 活跃项目环境名
   async function syncStateFromDsh() {
     const res = await invokeDshTablesBridge(`(() => {
       const isDark = Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'));
       const bridge = window.__XIAHUA_TABLES_BRIDGE__;
       const tables = bridge && typeof bridge.getState === 'function' ? bridge.getState() : null;
-      return { ok: true, isDark, tables };
+      const settingsBridge = window.__XIAHUA_SETTINGS_BRIDGE__;
+      const activeProfile = settingsBridge && typeof settingsBridge.getActiveProfile === 'function'
+        ? settingsBridge.getActiveProfile()
+        : null;
+      return { ok: true, isDark, tables, activeProfile };
     })()`);
     if (!res || !res.ok) return;
     document.body.toggleAttribute('data-ds-dark-theme', Boolean(res.isDark));
@@ -174,6 +180,13 @@
       currentMode === 'chat' && res.tables?.expanded && res.tables?.activeKind === 'xiahua-tables'
     );
     els.btnToggleTables.classList.toggle('active', isTablesOpen);
+    if (els.configBtnLabel) {
+      const profileName = res.activeProfile?.name;
+      els.configBtnLabel.textContent = profileName ? `当前配置 · ${profileName}` : '当前配置';
+      els.btnConfig.title = profileName
+        ? `当前环境：${profileName}（点击打开「游戏项目」设置）`
+        : '打开 DeepSeek Harness「游戏项目」设置页';
+    }
   }
 
   function startDshSync() {
@@ -277,7 +290,53 @@
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
       startDshSync();
-      if (appMeta.smokeNewChat) {
+      if (appMeta.smokeSettingsTab) {
+        const targetTab = JSON.stringify(String(appMeta.smokeSettingsTab));
+        const pollSettings = (attemptsLeft) => {
+          invokeDshTablesBridge(`(() => {
+            const sb = window.__XIAHUA_SETTINGS_BRIDGE__;
+            if (!sb) return { ok: false, reason: 'waiting-settings-bridge' };
+            const modal = document.querySelector('[data-shortcut-modal="settings"]');
+            if (!modal) {
+              sb.openSettingsTab(${targetTab});
+              return { ok: false, reason: 'opening-settings' };
+            }
+            const activeNav = modal.querySelector('nav button[aria-current="true"]');
+            const expectedLabel = ${targetTab} === 'xiahua-design-tables' ? '策划表格' : '游戏项目';
+            const navText = (activeNav?.textContent || '').trim();
+            if (navText !== expectedLabel) {
+              sb.openSettingsTab(${targetTab});
+              return { ok: false, reason: 'switching-tab', navText };
+            }
+            const loaded = !modal.querySelector('.xhs-loading');
+            if (!loaded) return { ok: false, reason: 'loading-settings-data' };
+            return {
+              ok: true,
+              navText,
+              profile: sb.getActiveProfile(),
+              tabs: Array.from(modal.querySelectorAll('nav button')).map((b) => (b.textContent || '').trim()),
+            };
+          })()`).then((res) => {
+            if (res?.ok) {
+              syncStateFromDsh();
+              console.log('[SMOKE_SETTINGS_STATE]', JSON.stringify(res));
+              if (!webviewNotifiedReady) {
+                webviewNotifiedReady = true;
+                api?.notifyWebviewReady();
+              }
+              return;
+            }
+            if (attemptsLeft > 0) {
+              setTimeout(() => pollSettings(attemptsLeft - 1), 350);
+            } else if (!webviewNotifiedReady) {
+              console.log('[SMOKE_SETTINGS_TIMEOUT]', JSON.stringify(res));
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          });
+        };
+        setTimeout(() => pollSettings(40), 900);
+      } else if (appMeta.smokeNewChat) {
         setTimeout(() => {
           invokeDshTablesBridge(`(() => {
             const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('新会话'));
@@ -358,57 +417,21 @@
     }
   });
 
-  els.btnConfig.addEventListener('click', () => {
-    openModal(
-      '当前配置 · 虾滑 V2',
-      `
-      <div class="modal-kv-list">
-        <div class="modal-kv">
-          <div class="modal-kv-label">当前阶段</div>
-          <div class="modal-kv-val">${escapeHtml(appMeta.milestone)}</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">默认模型通道</div>
-          <div class="modal-kv-val">${escapeHtml(appMeta.defaultModel)}</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">已挂载虾滑原生插件</div>
-          <div class="modal-kv-val">xiahua-bootstrap（自检工具）、xiahua-tables（DSH 右侧栏「表格文件」树）</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">配置补丁 (cordis.patch.yml)</div>
-          <div class="modal-kv-val">${escapeHtml(appMeta.patchFile)}</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">独立数据目录 (DSH_HOME)</div>
-          <div class="modal-kv-val">${escapeHtml(appMeta.dshHome)}</div>
-        </div>
-      </div>
-      `
-    );
-  });
+  async function openDshSettingsTab(sectionId = 'xiahua-game-project') {
+    if (currentMode !== 'chat') setMode('chat');
+    const serialized = JSON.stringify(sectionId);
+    const res = await invokeDshTablesBridge(`(() => {
+      const sb = window.__XIAHUA_SETTINGS_BRIDGE__;
+      if (!sb) return { ok: false, reason: 'bridge-missing' };
+      return sb.openSettingsTab(${serialized});
+    })()`);
+    if (!res?.ok) {
+      showToast('正在等待 DeepSeek Harness 设置插件就绪，也可点击左下角「设置」打开');
+    }
+  }
 
-  els.btnSettings.addEventListener('click', () => {
-    openModal(
-      '设置说明',
-      `
-      <p style="margin-bottom: 12px;">会话管理、插件管理、自动化任务、右侧「表格文件」侧边栏与外观主题（含浅色/深色）均已直接融入 DeepSeek Harness 原生界面，后续所有 Agent 业务均基于 DeepSeek Harness 插件体系开发。</p>
-      <div class="modal-kv-list">
-        <div class="modal-kv">
-          <div class="modal-kv-label">桌面端版本</div>
-          <div class="modal-kv-val">v${escapeHtml(appMeta.version)}</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">后台托盘秒开</div>
-          <div class="modal-kv-val">关闭窗口默认收起至系统托盘保持引擎在线，再次点击图标或启动脚本即可秒开；右键托盘或右上角状态浮窗可「彻底退出」。</div>
-        </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">模型与插件配置入口</div>
-          <div class="modal-kv-val">MainBranche/.env 与 MainBranche/xiahua/cordis.patch.yml</div>
-        </div>
-      </div>
-      `
-    );
+  els.btnConfig.addEventListener('click', () => {
+    openDshSettingsTab('xiahua-game-project');
   });
 
   els.btnHelp.addEventListener('click', () => {
@@ -418,15 +441,15 @@
       <div class="modal-kv-list">
         <div class="modal-kv">
           <div class="modal-kv-label">已融入 DeepSeek Harness</div>
-          <div class="modal-kv-val">左侧会话/插件/自动化 + 中央主对话 + 右侧可停靠「表格文件」管理树（均以零上游修改的 Cordis 插件方式挂载）。</div>
+          <div class="modal-kv-val">左侧会话/插件/自动化 + 中央主对话 + 右侧可停靠「表格文件」管理树 + 左下角「设置」原生页签（游戏项目、策划表格）。</div>
         </div>
         <div class="modal-kv">
-          <div class="modal-kv-label">下一步 · M1 只读查表</div>
-          <div class="modal-kv-val">在 xiahua-tables / excel 插件中补齐 327 表极速索引与只读查表工具（peek / query / investigate）。</div>
+          <div class="modal-kv-label">设置与环境管理入口</div>
+          <div class="modal-kv-val">点击左上角「当前配置」或左下角「设置」即可配置多项目环境（Profile）、项目核心目录、快搜预热索引与表格简洁模式（全部本地持久化在 .dsh-home/xiahua-settings.json，不入 Git 库）。</div>
         </div>
         <div class="modal-kv">
-          <div class="modal-kv-label">后续 · M2 Univer 表格查看器</div>
-          <div class="modal-kv-val">作为 DSH 右侧边栏的 *.xlsx / *.csv 资源查看器插件注册，点击表格树即可在 DSH 标签页内直接编辑与安全写回。</div>
+          <div class="modal-kv-label">后续里程碑 · M1 / M2</div>
+          <div class="modal-kv-val">基于同一份配置源接入 M1 表格只读快搜/查表工具，以及 M2 Univer 表格查看器与简洁模式渲染。</div>
         </div>
       </div>
       `
