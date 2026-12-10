@@ -216,7 +216,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 680,
     title: '虾滑 V2 · XiaHuaForGameDesigner',
-    backgroundColor: '#f7f8fa',
+    backgroundColor: '#f9fafb',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
     webPreferences: {
