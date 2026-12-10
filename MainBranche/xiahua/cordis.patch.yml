@@ -7,7 +7,7 @@
     provider: zai-coding-cn
     model: glm-5.3-flash
 
-# 2. 移除 DeepSeek Harness 原有品牌标识、账号登录与意见反馈等无关入口
+# 2. 移除 DeepSeek Harness 原有品牌标识、账号登录、意见反馈与所有官方 API / 日志上传 / 遥测能力
 - id: ui-brand-official
   disabled: true
 - id: ui-settings-account
@@ -18,6 +18,37 @@
   disabled: true
 - id: command-feedback
   disabled: true
+
+# 关闭官方模型 API 的 Session Log 上传与 DeepSeek 遥测，并隐藏「通用设置 -> 数据管理」上传开关
+- id: session-log-deepseek
+  disabled: true
+  config:
+    enabled: false
+- id: ui-settings-session-log
+  disabled: true
+- id: session-telemetry-otel
+  disabled: true
+
+# 移除 DeepSeek 官方 API 通道、账号服务、官方搜索与首次官方引导弹窗（仅保留自定义 / 第三方模型配置）
+- id: llm-deepseek
+  disabled: true
+- id: llm-deepseek-account
+  disabled: true
+- id: deepseek-account
+  disabled: true
+- id: deepseek-auth
+  disabled: true
+- id: deepseek-llm-api-extensions
+  disabled: true
+- id: plugin-package-inventory-deepseek
+  disabled: true
+- id: web-search-deepseek
+  disabled: true
+- id: web-deepseek-api
+  disabled: true
+- id: ui-settings-models
+  config:
+    credentialOnboarding: false
 
 # 3. 注册模型提供商与虾滑 V2 原生插件
 - insert:

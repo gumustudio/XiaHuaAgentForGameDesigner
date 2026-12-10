@@ -5,7 +5,7 @@
 ## 目录说明
 
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
-- `xiahua/cordis.patch.yml`：虾滑 V2 的插件与模型覆盖配置（挂载智谱 Coding Plan `glm-5.3-flash` 并设为默认模型，挂入虾滑最小验证插件）。
+- `xiahua/cordis.patch.yml`：虾滑 V2 的插件与模型覆盖配置（挂载智谱 Coding Plan `glm-5.3-flash` 并设为默认模型，彻底关闭并隐藏 DeepSeek 官方 API、Session Log 上传、官方遥测、账号登录与意见反馈，并挂入虾滑全套原生插件）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
 - `xiahua/plugins/xiahua-brand/`：虾滑 V2 原生品牌插件，移除侧栏与欢迎页两处 Logo（左上角仅保留纯文字「虾滑」），配合 `cordis.patch.yml` 关闭 DeepSeek 原有品牌、登录、意见反馈与消息点踩入口。
 - `xiahua/plugins/xiahua-settings/`：虾滑 V2 原生设置双端插件（`dsh.client`），在 DeepSeek Harness 原生设置面板内注入「游戏项目」（多项目环境 Profile 新建/切换/改名/覆盖/删除 + 表格/项目根/流程图核心目录）与「策划表格」（快搜预热与索引 + 表格简洁模式）两个页签，配置以原子写入方式保存在 gitignored 的 `.dsh-home/xiahua-settings.json`，并通过 `ctx.provide('xiahuaSettings', ...)` 供后续业务插件共享。

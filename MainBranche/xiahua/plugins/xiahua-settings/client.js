@@ -1285,6 +1285,8 @@ window.__ModuleLoader__.load({
       // 3. 暴露轻量桥接，供顶栏「当前配置」胶囊读取活跃环境名并直达对应设置页签
       ctx.effect(() => {
         const TAB_LABELS = {
+          general: '通用设置',
+          models: '模型',
           [SECTION_PROJECT_ID]: '游戏项目',
           [SECTION_TABLES_ID]: '策划表格',
         }

@@ -302,7 +302,13 @@
               return { ok: false, reason: 'opening-settings' };
             }
             const activeNav = modal.querySelector('nav button[aria-current="true"]');
-            const expectedLabel = ${targetTab} === 'xiahua-design-tables' ? '策划表格' : '游戏项目';
+            const expectedLabelMap = {
+              general: '通用设置',
+              models: '模型',
+              'xiahua-game-project': '游戏项目',
+              'xiahua-design-tables': '策划表格',
+            };
+            const expectedLabel = expectedLabelMap[${targetTab}] || '游戏项目';
             const navText = (activeNav?.textContent || '').trim();
             if (navText !== expectedLabel) {
               sb.openSettingsTab(${targetTab});
@@ -310,9 +316,19 @@
             }
             const loaded = !modal.querySelector('.xhs-loading');
             if (!loaded) return { ok: false, reason: 'loading-settings-data' };
+            if (${targetTab} === 'models') {
+              const hasContent = Boolean(modal.querySelector('ul li, [class*="addButton"], [class*="error"]'));
+              if (!hasContent) return { ok: false, reason: 'loading-models-data', text: (modal.textContent || '').slice(0, 300) };
+            }
+            // 仅在验收通用设置时把右侧滚动到底部，确认数据管理区块已彻底消失
+            if (${targetTab} === 'general') {
+              const scroller = modal.querySelector('[class*="options"]');
+              if (scroller) scroller.scrollTop = scroller.scrollHeight;
+            }
             return {
               ok: true,
               navText,
+              modalText: (modal.textContent || '').slice(0, 1400),
               profile: sb.getActiveProfile(),
               tabs: Array.from(modal.querySelectorAll('nav button')).map((b) => (b.textContent || '').trim()),
             };
@@ -388,6 +404,12 @@
         webviewNotifiedReady = true;
         api?.notifyWebviewReady();
       }
+    }
+  });
+
+  els.dshWebview.addEventListener('console-message', (e) => {
+    if (e.level >= 2 && appMeta.smokeSettingsTab) {
+      console.log('[SMOKE_WEBVIEW_ERR]', e.message);
     }
   });
 
