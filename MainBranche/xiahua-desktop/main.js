@@ -5,6 +5,7 @@ const net = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { registerTablesIpc } = require('./tables-backend/ipc-register');
+const { ensureWebProfileSeeded } = require('../xiahua/scripts/bootstrap-profile.cjs');
 
 const PROCESS_STARTED_AT = Date.now();
 const DESKTOP_ROOT = __dirname;
@@ -242,6 +243,17 @@ async function startManagedDsh() {
   }
   if (!fs.existsSync(DSH_HOME)) {
     fs.mkdirSync(DSH_HOME, { recursive: true });
+  }
+  try {
+    const seedResult = ensureWebProfileSeeded(DSH_HOME, { dshDir: DSH_DIR, silent: true });
+    if (seedResult.addedBundles.length > 0) {
+      pushDshLog(`[XiaHua Desktop] Seeded ${seedResult.addedBundles.length} default builtin bundles`);
+    }
+    if (seedResult.marketSeededNow) {
+      pushDshLog('[XiaHua Desktop] Seeded default community plugin market indexes');
+    }
+  } catch (err) {
+    pushDshLog(`[XiaHua Desktop] Profile seed warning: ${err instanceof Error ? err.message : String(err)}`);
   }
   if (!fs.existsSync(NODE_COMPILE_CACHE_DIR)) {
     fs.mkdirSync(NODE_COMPILE_CACHE_DIR, { recursive: true });

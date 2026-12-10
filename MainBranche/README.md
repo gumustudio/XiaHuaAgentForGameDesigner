@@ -5,7 +5,8 @@
 ## 目录说明
 
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
-- `xiahua/cordis.patch.yml`：虾滑 V2 的插件、预设与模型覆盖配置（默认模型 `glm-5.3-flash`，新增默认 `虾滑策划模式` 同时保留原生 4 模式，停用 DeepSeek 官方 API/遥测/源码开发提示/推荐卡片，并挂入虾滑全套原生插件）。
+- `xiahua/cordis.patch.yml`：虾滑 V2 的插件、预设与模型覆盖配置（默认模型 `glm-5.3-flash`，新增默认 `虾滑策划模式` 同时保留原生 4 模式并启用 `tool-plugin-manager` / `tool-plugin-market`，停用 DeepSeek 官方 API/遥测/源码开发提示/推荐卡片，并挂入虾滑全套原生插件）。
+- `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导模块（供 `xiahua-desktop/main.js`、`start-web.ps1`、`start-desktop.ps1` 与 `install-community-plugins.ps1` 共用）：首次自动在 `.dsh-home/profiles/web/package.json` 启用 8 个官方内置实验包、在 `profiles/web/cordis.patch.yml` 预置社区插件市场双索引源，并支持经官方 `dsh plugin --profile web` 预装 3 款高频社区插件（含自动 `allowBuilds` 与 `allow-version` 兼容放行）；已种子项记录于 `.dsh-home/xiahua-profile-seed.json`，后续重启不会覆盖用户手动开关选择。
 - `xiahua/skills/`：虾滑专属技能目录（`虾滑策划模式` 关闭默认全局技能根扫描，仅加载此目录与内置 `office` 技能）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
 - `xiahua/plugins/xiahua-brand/`：虾滑 V2 原生品牌插件，移除侧栏与欢迎页两处 Logo（左上角仅保留纯文字「虾滑」），配合 `cordis.patch.yml` 关闭 DeepSeek 原有品牌、登录、意见反馈与消息点踩入口。
@@ -19,8 +20,9 @@
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。
 - `.dsh-home/`（本地 gitignored）：隔离存放虾滑 V2 自己的会话历史、设置与凭据状态，不污染全局用户目录。
 - `.node-compile-cache/`（本地 gitignored）：Node 24 原生 V8 字节码编译缓存，用于加速冷启动。
-- `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（已跳过 PowerShell 壳直启 `electron.exe`，使用预编译 `apps/cli/lib/bin.js` + 并行抢跑启动 + 系统托盘常驻秒开）。
-- `start-web.bat` / `start-web.ps1`：一键启动独立 Web 调试界面。
+- `install-community-plugins.ps1`：独立插件生态初始化/修复脚本（一键配齐 8 个官方内置可选实验包、社区市场源及 `dsh-mermaid` / `dsh-smart-charts` / `@fooxe/dsh-memory`，加 `-Force` 可强制重装）。
+- `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（首次运行自动执行插件生态初始化与依赖安装；后续跳过 PowerShell 壳直启 `electron.exe`，使用预编译 `apps/cli/lib/bin.js` + 并行抢跑启动 + 系统托盘常驻秒开）。
+- `start-web.bat` / `start-web.ps1`：一键启动独立 Web 调试界面（启动前自动执行幂等插件首启引导）。
 
 ## 快速启动
 
@@ -42,6 +44,10 @@ powershell -ExecutionPolicy Bypass -File .\start-web.ps1
 
 ## 首次使用提示
 
-1. 打开 Web 页面后，在左侧/顶部**选择工作区**（可先选 `D:\AIWork\XiaHuaForGameDesigner\MainBranche` 或任意策划项目目录）。
-2. 默认模型已自动指向 **智谱 GLM (Coding Plan) · `glm-5.3-flash`**，可直接发起多轮流式对话。
-3. 可发送 `请调用 xiahua_status 工具检查虾滑 V2 状态` 验证自定义插件链路。
+1. 打开后进入默认 **`虾滑策划模式`**，左侧「插件 → 已安装」已默认启用 8 个官方内置实验包（自定义插件索引、连接器、自动授权审查、侧栏对话、会话搜索、随对话更新的标题、自动电脑操作 CUA、会话续跑）与 3 款社区插件（`dsh-mermaid`、`dsh-smart-charts`、`@fooxe/dsh-memory`）；点开「插件 → 发现」可直接浏览并安装社区市场插件。
+2. 如克隆新副本后希望手动重新初始化或离线后补装 3 款社区插件，执行：
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\install-community-plugins.ps1
+   ```
+3. 如使用 `dsh-smart-charts` 生成交互式 ECharts 图表，建议本机已安装 `uv` 或 Python 3.11–3.12（含 `pandas`、`numpy`、`openpyxl`、`xlrd`）；Windows 下默认支持通过 `uv run --python 3.12` 自动按需执行。
+4. 默认模型已自动指向 **智谱 GLM (Coding Plan) · `glm-5.3-flash`**，可直接发起多轮流式对话，也可发送 `请调用 xiahua_status 工具检查虾滑 V2 状态` 验证自定义插件链路。

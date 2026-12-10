@@ -57,6 +57,11 @@ if ((Test-Path $FlowchartDir) -and (-not (Test-Path (Join-Path $FlowchartDir 'no
   }
 }
 
+$BootstrapScript = Join-Path $MainRoot 'xiahua\scripts\bootstrap-profile.cjs'
+if (Test-Path $BootstrapScript) {
+  & node.exe $BootstrapScript --install-community
+}
+
 $argsList = @('.')
 if ($DshUrl) {
   $argsList += @('--dsh-url', $DshUrl)

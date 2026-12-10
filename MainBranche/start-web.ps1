@@ -45,6 +45,11 @@ if (-not (Test-Path $DshHome)) {
 }
 $env:DSH_HOME = $DshHome
 
+$BootstrapScript = Join-Path $MainRoot 'xiahua\scripts\bootstrap-profile.cjs'
+if (Test-Path $BootstrapScript) {
+  & node.exe $BootstrapScript --dsh-home $DshHome --install-community
+}
+
 $PnpmCmd = Join-Path $DshDir 'node_modules\.bin\pnpm.cmd'
 if (-not (Test-Path $PnpmCmd)) {
   throw "未找到 $PnpmCmd，请先在 deepseek-harness 目录下执行 pnpm install 与 pnpm run build:artifacts。"

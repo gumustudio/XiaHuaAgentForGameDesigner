@@ -7,7 +7,8 @@
 - [Doc/V2重构规划与阶段成果文档.md](Doc/V2重构规划与阶段成果文档.md)：重构路线图、阶段成果验收与资产迁移清单
 - `MainBranche/`：V2 代码主干
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
-  - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设、全局最小去噪与插件挂载）
+  - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设含 `tool-plugin-manager` / `tool-plugin-market`、全局最小去噪与插件挂载）
+  - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 3 款高频社区插件，绝不覆盖用户后续手动启停配置）
   - `xiahua/skills/`：虾滑专属技能目录（供 `虾滑策划模式` 独立扫描，隔离个人全局编程技能并保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
@@ -18,8 +19,21 @@
   - `xiahua/plugins/xiahua-flowchart/`：通用策划流程图与状态机设计插件（基于 `@xyflow/react` + `@dagrejs/dagre`，原生注册为 DSH 右侧边栏一等标签页「流程图」并联动顶栏按钮；支持 `.flow.json`、5 类通用策划节点、自动排版、Mermaid/PNG 导出与 AI `xiahua_flowchart` 工具自动生成和实时刷新）
   - `xiahua/plugins/xiahua-tables/`：独立策划表格面板双端插件（后端实时读取「设置 → 游戏项目」当前活跃环境的 `excelFolder` 递归扫描全部表格并提供受鉴权 `/xiahua/tables/*` 接口；前端与 DSH 原生右侧边栏完全解耦，在右上角操作条提供独立开关按钮与右侧独立可拖拽停靠面板，双击表格直达独立表格编辑器，切换项目环境自动刷新）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口已全部实装，彻底移除旧占位层；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`）
+  - `install-community-plugins.ps1`：一键初始化/修复 8 个官方内置实验包、社区市场源与 3 款高频社区插件（支持 `-Force`）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
   - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面
+
+## 开箱即用插件生态（自动首启初始化）
+
+首次运行 `start-desktop.bat` / `start-web.bat`（或单独执行 `MainBranche\install-community-plugins.ps1`）时，会自动完成以下初始化，并通过 `.dsh-home/xiahua-profile-seed.json` 保证幂等（**绝不覆盖用户后续在界面上的手动启停或源修改**）：
+
+- **默认启用的 8 个官方内置可选插件**：`plugin-market-bundle`（发现页）、`client-ui-connectors`（连接器）、`auto-review`（自动授权审查）、`client-ui-sidechat`（侧栏分支对话）、`session-search`（跨历史会话搜索）、`session-titles-bundle`（随对话自动更新标题）、`cua-bundle`（Windows 自动电脑操作 CUA）、`session-auto-resume`（重启续跑）。
+- **预置社区插件市场源（插件 → 发现）**：优先 `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`，备用 `https://dshmarket.com/index.json`。
+- **预装 3 款高频社区插件**：
+  1. `dsh-mermaid`：对话内 `mermaid` 代码块直接渲染为支持缩放、全屏、编辑与 SVG 导出的交互矢量图；
+  2. `dsh-smart-charts`（`github:hherosoul/dsh-smart-charts`）：将 Excel / CSV / JSON 数值表一键转化为交互式离线 ECharts HTML 图表（自动写入 pnpm `allowBuilds`）；
+  3. `@fooxe/dsh-memory`：纯文件跨会话长期记忆（`MEMORY.md` 索引自动注入上下文 + `memory_save/search/read/list` 工具 + 设置页管理）。
+  > 注：刻意不安装 `dsh-univer-office`，避免与虾滑自研独立 Univer 表格工作台冲突。
 
 ## 快速开始（M0 基线）
 
