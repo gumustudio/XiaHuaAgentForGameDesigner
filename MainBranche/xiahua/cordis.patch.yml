@@ -1,0 +1,23 @@
+# XiaHua V2 (M0) — DeepSeek Harness 覆盖层配置
+# 通过 `dsh web --patch <本文件>` 注入，不修改 deepseek-harness 上游源码。
+
+# 1. 将新会话默认模型切换为智谱 Coding Plan 的 GLM-5.3-Flash
+- id: agent-default-model
+  config:
+    provider: zai-coding-cn
+    model: glm-5.3-flash
+
+# 2. 注册模型提供商与虾滑 M0 验证插件
+- insert:
+    # 内置 pi-ai 目录已原生包含 zai-coding-cn（endpoint: https://open.bigmodel.cn/api/coding/paas/v4，
+    # 模型含 glm-5.3-flash / glm-5.3 / glm-5.4，自动继承 1M 上下文、多模态与 zai 推理兼容参数）
+    - id: llm-pi-ai-zai-coding-cn
+      name: '@deepseek-ai/dsh-llm-pi-ai/provider'
+      config:
+        provider: zai-coding-cn
+        displayName: 智谱 GLM (Coding Plan)
+        apiKeyEnv: ZAI_CODING_CN_API_KEY
+
+    # 虾滑 V2 最小验证插件（按 dsh 约定使用绝对路径）
+    - id: xiahua-bootstrap
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-bootstrap/index.ts'

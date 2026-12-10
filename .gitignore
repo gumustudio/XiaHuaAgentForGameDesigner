@@ -1,0 +1,18 @@
+# 本地敏感凭据与运行态（严禁入库）
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.dsh-home/
+**/.dsh-home/
+
+# 依赖与构建缓存
+node_modules/
+**/node_modules/
+
+# 日志与系统临时文件
+*.log
+.DS_Store
+Thumbs.db
