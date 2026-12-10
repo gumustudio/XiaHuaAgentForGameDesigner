@@ -1,0 +1,21 @@
+{
+  "name": "xiahua-brand",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 原生品牌与去 DSH 特征插件（替换侧栏 Logo、欢迎页主视觉与页面标题）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}

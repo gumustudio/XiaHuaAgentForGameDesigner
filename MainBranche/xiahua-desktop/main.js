@@ -30,6 +30,7 @@ function parseArgValue(flag) {
 
 const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
 const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
+const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
 
 function loadEnvFile(filePath) {
@@ -263,6 +264,7 @@ ipcMain.handle('xiahua:get-meta', () => ({
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
   smokeOpenTables: SMOKE_OPEN_TABLES,
+  smokeNewChat: SMOKE_NEW_CHAT,
 }));
 
 ipcMain.handle('xiahua:open-external', async (_event, targetUrl) => {

@@ -82,9 +82,9 @@
       </div>
 
       <div class="header-right">
-        <button id="btn-dsh-status" class="status-pill is-starting" type="button" title="查看 DeepSeek Harness 运行状态">
+        <button id="btn-dsh-status" class="status-pill is-starting" type="button" title="查看本地 AI 引擎运行状态">
           <span class="status-dot"></span>
-          <span id="status-text">DSH 启动中...</span>
+          <span id="status-text">引擎启动中...</span>
         </button>
       </div>
     </header>
@@ -104,9 +104,9 @@
           <div id="dsh-overlay" class="dsh-overlay">
             <div class="dsh-overlay-card">
               <div id="dsh-spinner" class="spinner"></div>
-              <h2 id="dsh-overlay-title" class="overlay-title">正在启动 DeepSeek Harness 会话引擎...</h2>
+              <h2 id="dsh-overlay-title" class="overlay-title">正在启动虾滑 AI 引擎...</h2>
               <p id="dsh-overlay-desc" class="overlay-desc">
-                正在拉起本地 dsh 服务并加载 GLM-5.3-Flash、xiahua-bootstrap 与 xiahua-tables 插件
+                正在初始化本地会话服务、GLM-5.3-Flash 模型与表格插件
               </p>
               <pre id="dsh-overlay-logs" class="overlay-logs"></pre>
               <div id="dsh-overlay-actions" class="overlay-actions hidden">
@@ -132,20 +132,20 @@
     </div>
   </div>
 
-  <!-- DSH 状态浮窗 -->
-  <div id="dsh-popover" class="popover hidden" role="dialog" aria-label="DeepSeek Harness 状态">
+  <!-- 本地引擎状态浮窗 -->
+  <div id="dsh-popover" class="popover hidden" role="dialog" aria-label="本地 AI 引擎状态">
     <div class="popover-header">
-      <span class="popover-title">DeepSeek Harness 内核</span>
+      <span class="popover-title">本地 AI 引擎</span>
       <span id="pop-status-tag" class="pop-tag">启动中</span>
     </div>
     <div class="popover-meta">
       <div class="meta-row"><span>默认模型</span><strong id="pop-model">zai-coding-cn / glm-5.3-flash</strong></div>
       <div class="meta-row"><span>本地端口</span><strong id="pop-port">-</strong></div>
-      <div class="meta-row"><span>虾滑原生插件</span><strong>xiahua-bootstrap · xiahua-tables</strong></div>
+      <div class="meta-row"><span>已载入插件</span><strong>xiahua-brand · xiahua-tables · xiahua-bootstrap</strong></div>
     </div>
     <div class="popover-actions">
       <button id="btn-reload-webview" class="ghost-btn" type="button">刷新界面</button>
-      <button id="btn-restart-dsh" class="ghost-btn" type="button">重启 DSH</button>
+      <button id="btn-restart-dsh" class="ghost-btn" type="button">重启引擎</button>
       <button id="btn-open-browser" class="ghost-btn" type="button">浏览器打开</button>
     </div>
     <pre id="pop-logs" class="popover-logs">等待日志输出...</pre>

@@ -7,7 +7,19 @@
     provider: zai-coding-cn
     model: glm-5.3-flash
 
-# 2. 注册模型提供商与虾滑 M0 验证插件
+# 2. 移除 DeepSeek Harness 原有品牌标识、账号登录与意见反馈等无关入口
+- id: ui-brand-official
+  disabled: true
+- id: ui-settings-account
+  disabled: true
+- id: ui-account-notifications
+  disabled: true
+- id: ui-message-feedback
+  disabled: true
+- id: command-feedback
+  disabled: true
+
+# 3. 注册模型提供商与虾滑 V2 原生插件
 - insert:
     # 内置 pi-ai 目录已原生包含 zai-coding-cn（endpoint: https://open.bigmodel.cn/api/coding/paas/v4，
     # 模型含 glm-5.3-flash / glm-5.3 / glm-5.4，自动继承 1M 上下文、多模态与 zai 推理兼容参数）
@@ -21,6 +33,10 @@
     # 虾滑 V2 最小验证插件（按 dsh 约定使用绝对路径）
     - id: xiahua-bootstrap
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-bootstrap/index.ts'
+
+    # 虾滑 V2 品牌插件（替换侧栏 Logo、欢迎页主视觉与标题）
+    - id: xiahua-brand
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-brand/index.ts'
 
     # 虾滑 V2 表格文件管理树插件（原生融入 DeepSeek Harness 右侧边栏）
     - id: xiahua-tables

@@ -229,38 +229,38 @@
 
     if (status === 'connected' && url) {
       els.btnDshStatus.classList.add('is-connected');
-      els.statusText.textContent = 'DSH 已连接';
+      els.statusText.textContent = '引擎已连接';
       els.popStatusTag.classList.add('is-connected');
       els.popStatusTag.textContent = '已连接';
 
       if (loadedDshUrl !== url) {
         loadedDshUrl = url;
-        els.dshOverlayTitle.textContent = '正在加载 DeepSeek Harness 工作台...';
-        els.dshOverlayDesc.textContent = '已连接本地会话服务，正在加载原生界面与「表格文件」插件';
+        els.dshOverlayTitle.textContent = '正在加载虾滑工作台...';
+        els.dshOverlayDesc.textContent = '已连接本地会话服务，正在完成首屏渲染';
         els.dshSpinner.classList.remove('hidden');
         els.dshOverlayActions.classList.add('hidden');
         els.dshWebview.setAttribute('src', url);
       }
     } else if (status === 'error') {
       els.btnDshStatus.classList.add('is-error');
-      els.statusText.textContent = 'DSH 连接异常';
+      els.statusText.textContent = '引擎连接异常';
       els.popStatusTag.classList.add('is-error');
       els.popStatusTag.textContent = '异常';
 
       els.dshOverlay.classList.remove('hidden');
       els.dshSpinner.classList.add('hidden');
-      els.dshOverlayTitle.textContent = 'DeepSeek Harness 启动失败';
+      els.dshOverlayTitle.textContent = '本地 AI 引擎启动失败';
       els.dshOverlayDesc.textContent = error || '请检查本地 .env 配置与 Node 环境后重试。';
       els.dshOverlayActions.classList.remove('hidden');
     } else {
       els.btnDshStatus.classList.add('is-starting');
-      els.statusText.textContent = 'DSH 启动中...';
+      els.statusText.textContent = '引擎启动中...';
       els.popStatusTag.textContent = '启动中';
 
       els.dshOverlay.classList.remove('hidden');
       els.dshSpinner.classList.remove('hidden');
-      els.dshOverlayTitle.textContent = '正在启动 DeepSeek Harness 会话引擎...';
-      els.dshOverlayDesc.textContent = '正在拉起本地 dsh 服务并加载 GLM-5.3-Flash、xiahua-bootstrap 与 xiahua-tables 插件';
+      els.dshOverlayTitle.textContent = '正在启动虾滑 AI 引擎...';
+      els.dshOverlayDesc.textContent = '正在初始化本地会话服务、GLM-5.3-Flash 模型与表格插件';
       els.dshOverlayActions.classList.add('hidden');
     }
   }
@@ -271,7 +271,20 @@
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
       startDshSync();
-      if (appMeta.smokeOpenTables) {
+      if (appMeta.smokeNewChat) {
+        setTimeout(() => {
+          invokeDshTablesBridge(`(() => {
+            const btn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('新会话'));
+            if (btn) btn.click();
+            return { clicked: Boolean(btn) };
+          })()`).finally(() => {
+            if (!webviewNotifiedReady) {
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          });
+        }, 1800);
+      } else if (appMeta.smokeOpenTables) {
         // 等待 DSH 客户端插件挂载并完成表格扫描后再通知截图验收
         const pollUntilReady = (attemptsLeft) => {
           invokeDshTablesBridge(`(() => {
