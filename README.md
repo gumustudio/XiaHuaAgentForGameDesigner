@@ -14,7 +14,7 @@
   - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
   - `xiahua/plugins/xiahua-settings/`：原生设置双端插件（在 DeepSeek Harness 设置面板内注册「游戏项目」与「策划表格」两个页签，管理多项目 Profile、核心目录、快搜预热与表格简洁模式，全部持久化在本地 `.dsh-home/xiahua-settings.json`，不入 Git 库）
   - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管内置 `xiahua/skills/` 与用户 `.dsh-home/xiahua-skills/` 双层目录、独立状态持久化、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
-  - `xiahua/plugins/xiahua-tables/`：原生 DSH 双端插件（将「表格文件」管理树直接融入 DeepSeek Harness 右侧边栏）
+  - `xiahua/plugins/xiahua-tables/`：独立策划表格面板双端插件（后端实时读取「设置 → 游戏项目」当前活跃环境的 `excelFolder` 递归扫描全部表格并提供受鉴权 `/xiahua/tables/*` 接口；前端与 DSH 原生右侧边栏完全解耦，在右上角操作条提供独立开关按钮与右侧独立可拖拽停靠面板，切换项目环境自动刷新）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范，全幅承载 DSH；已移除外层设置入口，顶栏「当前配置」直达 DSH「游戏项目」设置页）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
   - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面

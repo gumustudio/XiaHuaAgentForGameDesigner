@@ -58,6 +58,7 @@
     patchFile: '',
     defaultModel: 'zai-coding-cn / glm-5.3-flash',
     smokeOpenTables: false,
+    smokeTablesMode: '',
     smokeNewChat: false,
     smokeSettingsTab: '',
     smokeSkillsPanel: false,
@@ -178,9 +179,7 @@
     })()`);
     if (!res || !res.ok) return;
     document.body.toggleAttribute('data-ds-dark-theme', Boolean(res.isDark));
-    const isTablesOpen = Boolean(
-      currentMode === 'chat' && res.tables?.expanded && res.tables?.activeKind === 'xiahua-tables'
-    );
+    const isTablesOpen = Boolean(currentMode === 'chat' && res.tables?.expanded);
     els.btnToggleTables.classList.toggle('active', isTablesOpen);
     if (els.configBtnLabel) {
       const profileName = res.activeProfile?.name;
@@ -208,10 +207,8 @@
     })()`);
     if (res?.ok) {
       els.btnToggleTables.classList.toggle('active', Boolean(res.expanded));
-    } else if (res?.reason === 'no-session') {
-      showToast('请先在左侧选择或新建一个会话，再展开右侧「表格文件」');
     } else {
-      showToast('正在等待 DeepSeek Harness 表格插件就绪...');
+      showToast('正在等待策划表格面板就绪...');
     }
   }
 
@@ -225,10 +222,8 @@
     })()`);
     if (res?.ok) {
       els.btnToggleTables.classList.add('active');
-    } else if (res?.reason === 'no-session') {
-      showToast('请先打开一个会话后检索表格');
     } else {
-      showToast('正在等待 DeepSeek Harness 表格插件就绪...');
+      showToast('正在等待策划表格面板就绪...');
     }
   }
 
@@ -515,30 +510,68 @@
             }, 1200);
           });
         }, 1800);
-      } else if (appMeta.smokeOpenTables) {
-        // 等待 DSH 客户端插件挂载并完成表格扫描后再通知截图验收
+      } else if (appMeta.smokeOpenTables || appMeta.smokeTablesMode) {
+        const mode = appMeta.smokeTablesMode || 'open';
         const pollUntilReady = (attemptsLeft) => {
-          invokeDshTablesBridge(`(() => {
+          invokeDshTablesBridge(`(async () => {
             const b = window.__XIAHUA_TABLES_BRIDGE__;
             if (!b) return { ok: false, reason: 'waiting-bridge' };
-            const st = b.getState();
-            if (!st.expanded || st.activeKind !== 'xiahua-tables') {
-              const opened = b.openTables();
-              return { ok: false, reason: 'opening', opened, st };
+            const mode = ${JSON.stringify(mode)};
+            if (mode === 'closed-with-dsh' || mode === 'both-open') {
+              const expandBtn = document.querySelector('[data-sidebar-right-expand]');
+              const panelOpen = Boolean(document.querySelector('[data-sidebar-right-open]'));
+              if (!panelOpen && expandBtn) {
+                expandBtn.click();
+                return { ok: false, reason: 'expanding-dsh-rightbar' };
+              }
             }
-            return { ok: true, st };
+            const st = b.getState();
+            if (mode === 'closed-with-dsh') {
+              if (st.expanded) {
+                b.closeTables();
+                return { ok: false, reason: 'closing-xiahua-tables' };
+              }
+              const toggleRect = document.querySelector('[data-xiahua-tables-toggle]')?.getBoundingClientRect();
+              const dshToggleRect = document.querySelector('[data-sidebar-right-toggle]')?.getBoundingClientRect();
+              const guideEntries = Array.from(document.querySelectorAll('[data-sidebar-right-guide-entry]'))
+                .map((el) => el.getAttribute('data-sidebar-right-guide-entry'));
+              return {
+                ok: true,
+                st,
+                dshRightOpen: Boolean(document.querySelector('[data-sidebar-right-open]')),
+                guideEntries,
+                toggleRect: toggleRect ? { left: Math.round(toggleRect.left), right: Math.round(toggleRect.right), top: Math.round(toggleRect.top), width: Math.round(toggleRect.width) } : null,
+                dshToggleRect: dshToggleRect ? { left: Math.round(dshToggleRect.left), right: Math.round(dshToggleRect.right), top: Math.round(dshToggleRect.top), width: Math.round(dshToggleRect.width) } : null,
+              };
+            }
+            if (!st.expanded) {
+              b.openTables();
+              return { ok: false, reason: 'opening-xiahua-tables', st };
+            }
+            const rootRect = document.getElementById('root')?.getBoundingClientRect();
+            const panelRect = document.querySelector('[data-xiahua-tables-panel]')?.getBoundingClientRect();
+            const toggleRect = document.querySelector('[data-xiahua-tables-toggle]')?.getBoundingClientRect();
+            const dshRightOpen = Boolean(document.querySelector('[data-sidebar-right-open]'));
+            return {
+              ok: true,
+              st,
+              dshRightOpen,
+              rootRight: rootRect ? Math.round(rootRect.right) : 0,
+              panelLeft: panelRect ? Math.round(panelRect.left) : 0,
+              panelWidth: panelRect ? Math.round(panelRect.width) : 0,
+              toggleRect: toggleRect ? { left: Math.round(toggleRect.left), right: Math.round(toggleRect.right), top: Math.round(toggleRect.top) } : null,
+            };
           })()`).then((res) => {
             const scanStatus = res?.st?.scan?.status;
-            if (res?.ok) {
-              els.btnToggleTables.classList.add('active');
-              if (scanStatus === 'done' || scanStatus === 'error' || attemptsLeft <= 0) {
-                console.log('[SMOKE_TABLES_STATE]', JSON.stringify(res.st));
-                if (!webviewNotifiedReady) {
-                  webviewNotifiedReady = true;
-                  api?.notifyWebviewReady();
-                }
-                return;
+            const scanReady = mode === 'closed-with-dsh' || scanStatus === 'done' || scanStatus === 'error' || attemptsLeft <= 0;
+            if (res?.ok && scanReady) {
+              els.btnToggleTables.classList.toggle('active', Boolean(res.st?.expanded));
+              console.log('[SMOKE_TABLES_STATE]', JSON.stringify(res));
+              if (!webviewNotifiedReady) {
+                webviewNotifiedReady = true;
+                api?.notifyWebviewReady();
               }
+              return;
             }
             if (attemptsLeft > 0) {
               setTimeout(() => pollUntilReady(attemptsLeft - 1), 400);
@@ -549,7 +582,7 @@
             }
           });
         };
-        setTimeout(() => pollUntilReady(30), 1000);
+        setTimeout(() => pollUntilReady(35), 1000);
       } else if (!webviewNotifiedReady) {
         webviewNotifiedReady = true;
         api?.notifyWebviewReady();
@@ -613,7 +646,7 @@
       <div class="modal-kv-list">
         <div class="modal-kv">
           <div class="modal-kv-label">已融入 DeepSeek Harness</div>
-          <div class="modal-kv-val">左侧会话/插件/自动化 + 中央主对话 + 右侧可停靠「表格文件」管理树 + 左下角「设置」原生页签（游戏项目、策划表格）。</div>
+          <div class="modal-kv-val">左侧会话/插件/技能/自动化 + 中央主对话 + 右上角独立「策划表格」按钮与独立右侧停靠面板（直接扫描项目表格目录，与 DSH 原生右侧边栏完全解耦）+ 左下角「设置」原生页签（游戏项目、策划表格）。</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">设置与环境管理入口</div>

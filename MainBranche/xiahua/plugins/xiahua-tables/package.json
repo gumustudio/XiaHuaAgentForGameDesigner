@@ -1,8 +1,8 @@
 {
   "name": "xiahua-tables",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
-  "description": "虾滑 V2 策划表格文件管理树插件（原生融入 DeepSeek Harness 右侧边栏）",
+  "description": "虾滑 V2 独立策划表格面板插件（扫描「设置 → 游戏项目」配置的项目表格目录，独立顶右按钮与右侧停靠面板，不与 DSH 原生右侧边栏耦合）",
   "type": "module",
   "exports": {
     ".": "./index.ts",
@@ -12,10 +12,8 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-api-workspace-files",
-        "@deepseek-ai/dsh-client-ui-sidebar-right",
-        "@deepseek-ai/dsh-client-ui-session",
-        "@deepseek-ai/dsh-api-remotes"
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer"
       ]
     }
   }

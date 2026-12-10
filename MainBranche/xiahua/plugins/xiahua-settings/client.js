@@ -107,6 +107,9 @@ window.__ModuleLoader__.load({
           activeProfile: data.activeProfile,
           dirStatus: data.dirStatus || state.dirStatus,
         })
+        try {
+          window.dispatchEvent(new window.CustomEvent('xiahua:settings-changed', { detail: data.activeProfile || null }))
+        } catch { /* ignore */ }
       }
 
       const load = async () => {

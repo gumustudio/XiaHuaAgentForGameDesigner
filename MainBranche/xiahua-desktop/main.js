@@ -21,6 +21,7 @@ function parseArgValue(flag) {
 
 const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
 const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
+const SMOKE_TABLES_MODE = parseArgValue('--smoke-tables-mode');
 const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const SMOKE_SETTINGS_TAB = parseArgValue('--smoke-settings-tab');
 const SMOKE_SKILLS_PANEL = process.argv.includes('--smoke-skills-panel');
@@ -416,6 +417,7 @@ ipcMain.handle('xiahua:get-meta', () => ({
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
   smokeOpenTables: SMOKE_OPEN_TABLES,
+  smokeTablesMode: SMOKE_TABLES_MODE,
   smokeNewChat: SMOKE_NEW_CHAT,
   smokeSettingsTab: SMOKE_SETTINGS_TAB,
   smokeSkillsPanel: SMOKE_SKILLS_PANEL,
