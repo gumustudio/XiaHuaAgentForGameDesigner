@@ -11,7 +11,11 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { extname, join, relative, resolve, sep } from 'node:path'
+import { CrossTableIndexEngine } from './table-index.ts'
+import type { TableEditRequest } from './table-editor-service.ts'
+import { SafeTableEditorService } from './table-editor-service.ts'
 
 export const name = 'xiahua-tables'
 
@@ -176,6 +180,10 @@ function sendJson(res: any, status: number, payload: unknown): void {
 }
 
 export function apply(ctx: any): void {
+  const dshHome = (process.env.DSH_HOME && process.env.DSH_HOME.trim()) || join(homedir(), '.dsh')
+  const indexEngine = new CrossTableIndexEngine(dshHome)
+  const editorService = new SafeTableEditorService(dshHome, indexEngine)
+
   const getActiveProfile = () => {
     const settingsSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaSettings') : ctx.xiahuaSettings
     if (!settingsSvc || typeof settingsSvc.getActiveProfile !== 'function') return null
@@ -184,6 +192,60 @@ export function apply(ctx: any): void {
     } catch {
       return null
     }
+  }
+
+  const getExcelContext = () => {
+    const profile = getActiveProfile()
+    const excelFolder = typeof profile?.excelFolder === 'string' ? profile.excelFolder.trim() : ''
+    const ignoredKeywords: string[] = Array.isArray(profile?.simpleMode?.ignoredSheetKeywords)
+      ? profile.simpleMode.ignoredSheetKeywords.map((s: unknown) => String(s || '').trim()).filter(Boolean)
+      : ['readme', '说明']
+    return { profile, excelFolder, ignoredKeywords }
+  }
+
+  const tablesHostService = {
+    getExcelContext,
+    async investigate(query: string, maxHits = 15) {
+      const { excelFolder, ignoredKeywords } = getExcelContext()
+      return await indexEngine.investigate(excelFolder, query, { ignoredKeywords, maxHits })
+    },
+    async inspectSchema(tableRef: string, sheet?: string) {
+      const { excelFolder, ignoredKeywords } = getExcelContext()
+      return await indexEngine.inspectSchema(excelFolder, tableRef, { sheet, ignoredKeywords })
+    },
+    async queryRows(tableRef: string, options: any = {}) {
+      const { excelFolder, ignoredKeywords } = getExcelContext()
+      return await indexEngine.queryRows(excelFolder, tableRef, { ...options, ignoredKeywords })
+    },
+    async applyEdit(req: TableEditRequest) {
+      const { excelFolder, ignoredKeywords } = getExcelContext()
+      const res = await editorService.applyEdit(excelFolder, req, ignoredKeywords)
+      if (res.ok && excelFolder) {
+        scanCache.delete(resolve(excelFolder))
+      }
+      return res
+    },
+    async revertEdit(editId: string, forceOverwriteEditorDirty = false) {
+      const { excelFolder, ignoredKeywords } = getExcelContext()
+      const res = await editorService.revertEdit(editId, {
+        excelFolder,
+        ignoredKeywords,
+        forceOverwriteEditorDirty,
+      })
+      if (res.ok && excelFolder) {
+        scanCache.delete(resolve(excelFolder))
+      }
+      return res
+    },
+    getEditStatus(editId: string) {
+      return editorService.getEditStatus(editId)
+    },
+  }
+
+  if (typeof ctx.provide === 'function') {
+    ctx.provide('xiahuaTables', tablesHostService)
+  } else {
+    ctx.xiahuaTables = tablesHostService
   }
 
   const handleApi = async (req: any, res: any) => {
@@ -242,6 +304,21 @@ export function apply(ctx: any): void {
         }
         openInOS(resolvedTarget, scope === 'reveal' ? 'reveal' : 'file')
         sendJson(res, 200, { ok: true, openedPath: resolvedTarget })
+        return
+      }
+
+      if (method === 'GET' && subPath === 'edit-status') {
+        const editId = url.searchParams.get('editId') || ''
+        sendJson(res, 200, { ok: true, ...tablesHostService.getEditStatus(editId) })
+        return
+      }
+
+      if (method === 'POST' && subPath === 'revert') {
+        const body = await readJsonBody(req)
+        const editId = String(body?.editId || '').trim()
+        const forceOverwriteEditorDirty = Boolean(body?.forceOverwriteEditorDirty)
+        const result = await tablesHostService.revertEdit(editId, forceOverwriteEditorDirty)
+        sendJson(res, result.ok ? 200 : 409, result)
         return
       }
 

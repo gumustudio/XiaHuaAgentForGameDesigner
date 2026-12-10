@@ -21,6 +21,7 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
     recentRemove: (filePath) => ipcRenderer.invoke('xiahua:tables:recent-remove', filePath),
     recentPrune: () => ipcRenderer.invoke('xiahua:tables:recent-prune'),
     watchStop: (filePath) => ipcRenderer.invoke('xiahua:tables:watch-stop', filePath),
+    syncLock: (payload) => ipcRenderer.invoke('xiahua:tables:sync-lock', payload),
     getSettings: () => ipcRenderer.invoke('xiahua:tables:get-settings'),
     listProjectFiles: () => ipcRenderer.invoke('xiahua:tables:list-project-files'),
     pickFile: () => ipcRenderer.invoke('xiahua:tables:pick-file'),

@@ -8,6 +8,7 @@ const { readTableFile, saveTableFile, SUPPORTED_EXTS } = require('./workbook-io'
 const { createRecentStore } = require('./recent-store');
 const { createTableFileWatcher } = require('./file-watcher');
 const { createSettingsReader } = require('./settings-reader');
+const { createOpenLockStore } = require('./open-lock-store');
 
 const EXCLUDED_DIRS = new Set([
   '.git', '.hg', '.svn', '.dsh-home', 'node_modules', 'dist', 'build',
@@ -56,6 +57,7 @@ function scanProjectExcelFiles(folderPath, limit = 1500) {
 
 function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
   const recentStore = createRecentStore(dshHome);
+  const openLockStore = createOpenLockStore(dshHome);
 
   const sendToRenderer = (channel, payload) => {
     const win = getMainWindow();
@@ -82,6 +84,12 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
       const projectName = String(projectNameOverride || settings.activeProfile?.name || '').trim();
       const recent = recentStore.record({ filePath: result.filePath, projectName });
       fileWatcher.start(result.filePath);
+      openLockStore.syncTab({
+        filePath: result.filePath,
+        fileName: result.fileName,
+        isDirty: false,
+        mtimeMs: result.mtimeMs,
+      });
       return { ok: true, ...result, projectName, recent };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -94,6 +102,12 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
       fileWatcher.markSelfWrite(filePath);
       const saved = await saveTableFile(filePath, workbookData, { dshHome });
       fileWatcher.markSelfWrite(saved.filePath, saved.mtimeMs, saved.size);
+      openLockStore.syncTab({
+        filePath: saved.filePath,
+        fileName: path.basename(saved.filePath),
+        isDirty: false,
+        mtimeMs: saved.mtimeMs,
+      });
       return { ok: true, ...saved };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -117,7 +131,23 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
 
   ipcMain.handle('xiahua:tables:watch-stop', (_event, filePath) => {
     fileWatcher.stop(filePath);
+    openLockStore.removeTab(filePath);
     return { ok: true };
+  });
+
+  ipcMain.handle('xiahua:tables:sync-lock', (_event, payload) => {
+    try {
+      const { filePath, fileName, isDirty, mtimeMs, closed } = payload || {};
+      if (!filePath) return { ok: false, error: 'missing filePath' };
+      if (closed) {
+        openLockStore.removeTab(filePath);
+      } else {
+        openLockStore.syncTab({ filePath, fileName, isDirty: Boolean(isDirty), mtimeMs: Number(mtimeMs || 0) });
+      }
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   });
 
   ipcMain.handle('xiahua:tables:get-settings', () => ({
@@ -171,6 +201,7 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
 
   return {
     dispose() {
+      openLockStore.dispose();
       fileWatcher.disposeAll();
       settingsReader.dispose();
     },

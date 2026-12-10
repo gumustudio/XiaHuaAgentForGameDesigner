@@ -1032,6 +1032,297 @@ window.__ModuleLoader__.load({
         'xiahua-tables: independent panel',
       )
 
+      // 1b. 注册到 DSH 原生 tool.call.toolview 插槽，为 xiahua_table_edit 渲染对话内字段级 Diff 卡片与一键撤回
+      function parseSafeJson(raw) {
+        if (!raw || typeof raw !== 'string') return null
+        try { return JSON.parse(raw) } catch { return null }
+      }
+
+      function extractToolText(block) {
+        if (!block || !Array.isArray(block.content)) return ''
+        return block.content
+          .filter((c) => c && c.type === 'text' && typeof c.text === 'string')
+          .map((c) => c.text)
+          .join('\n')
+          .trim()
+      }
+
+      function openDiffFileInEditor(filePath, fileName, relPath) {
+        if (window.__XIAHUA_HOST_IPC__ && typeof window.__XIAHUA_HOST_IPC__.openTableInEditor === 'function' && filePath) {
+          window.__XIAHUA_HOST_IPC__.openTableInEditor({
+            filePath,
+            fileName: fileName || '',
+            relPath: relPath || '',
+          })
+          return
+        }
+        if (relPath) {
+          apiFetch('/open', {
+            method: 'POST',
+            body: JSON.stringify({ scope: 'file', relPath }),
+          }).catch(() => {})
+        }
+      }
+
+      function TableEditDiffCard(props) {
+        const phase = props?.phase || 'result'
+        const block = props?.block || null
+        const meta = block && typeof block.meta === 'object' && block.meta ? block.meta : null
+        const editId = meta?.kind === 'xiahua-table-diff' ? String(meta.editId || '') : ''
+
+        const [reverted, setReverted] = useState(false)
+        const [reverting, setReverting] = useState(false)
+        const [actionMsg, setActionMsg] = useState('')
+        const [actionErr, setActionErr] = useState('')
+        const [expandedAll, setExpandedAll] = useState(false)
+
+        useEffect(() => {
+          if (!editId) return undefined
+          let alive = true
+          apiFetch(`/edit-status?editId=${encodeURIComponent(editId)}`)
+            .then((res) => {
+              if (alive && res?.exists && res.reverted) {
+                setReverted(true)
+              }
+            })
+            .catch(() => {})
+          return () => { alive = false }
+        }, [editId])
+
+        const handleRevert = useCallback(async () => {
+          if (!editId || reverting || reverted) return
+          setReverting(true)
+          setActionErr('')
+          setActionMsg('')
+          try {
+            const res = await apiFetch('/revert', {
+              method: 'POST',
+              body: JSON.stringify({ editId }),
+            })
+            if (res?.ok) {
+              setReverted(true)
+              setActionMsg('已从备份原样撤回，编辑器将自动刷新')
+              if (controller?.refresh) controller.refresh()
+            } else {
+              setActionErr(res?.error || '撤回失败')
+            }
+          } catch (err) {
+            setActionErr(err instanceof Error ? err.message : String(err))
+          } finally {
+            setReverting(false)
+          }
+        }, [editId, reverting, reverted])
+
+        // 准备 / 执行中状态
+        if (phase === 'preparing' || phase === 'start') {
+          const parsedArgs = parseSafeJson(block?.call?.argsRaw)
+          const tblLabel = parsedArgs?.table ? `「${parsedArgs.table}」` : '策划表格'
+          const sheetLabel = parsedArgs?.sheet ? ` → ${parsedArgs.sheet}` : ''
+          return h(
+            'div',
+            { className: 'xht-diff-card xht-diff-pending', 'data-xiahua-table-diff': 'pending' },
+            h('span', { className: 'xht-diff-dot' }),
+            h('span', { className: 'xht-diff-pending-text' }, `正在校验协同锁并安全写入 ${tblLabel}${sheetLabel}...`),
+          )
+        }
+
+        // 防冲突拦截卡片（编辑器未保存脏状态 / 过期基线 / 外部 Excel 占用）
+        if (meta?.kind === 'xiahua-table-conflict') {
+          const badgeMap = {
+            EDITOR_DIRTY: '编辑器存在未保存修改',
+            STALE_BASELINE: '磁盘基线已过期',
+            EXTERNAL_LOCK: '外部 Excel / WPS 占用',
+          }
+          const badgeText = badgeMap[meta.conflict] || meta.conflict
+          return h(
+            'div',
+            { className: 'xht-diff-card xht-diff-conflict', 'data-xiahua-table-diff': 'conflict', 'data-conflict-code': meta.conflict },
+            h(
+              'div',
+              { className: 'xht-diff-header' },
+              h(
+                'div',
+                { className: 'xht-diff-title-row' },
+                h(TableIcon, { size: 15, className: 'xht-diff-icon-warn' }),
+                h('span', { className: 'xht-diff-table-name' }, meta.fileName || '策划表格'),
+                meta.sheet ? h('span', { className: 'xht-diff-sheet-pill' }, `→ ${meta.sheet}`) : null,
+              ),
+              h('span', { className: 'xht-diff-badge xht-diff-badge-warn' }, `已拦截 · ${badgeText}`),
+            ),
+            h('div', { className: 'xht-diff-conflict-msg' }, meta.message || '检测到写入冲突，本次操作已拦截且未修改原文件。'),
+            meta.hint ? h('div', { className: 'xht-diff-conflict-hint' }, meta.hint) : null,
+            meta.filePath
+              ? h(
+                  'div',
+                  { className: 'xht-diff-footer' },
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'xht-diff-btn xht-diff-btn-primary',
+                      onClick: () => openDiffFileInEditor(meta.filePath, meta.fileName, meta.relPath),
+                    },
+                    '在表格编辑器中打开',
+                  ),
+                )
+              : null,
+          )
+        }
+
+        // 成功修改：字段级可视化 Diff 对比卡片 + 一键撤回
+        if (meta?.kind === 'xiahua-table-diff') {
+          const allChanges = Array.isArray(meta.changes) ? meta.changes : []
+          const visibleChanges = expandedAll ? allChanges : allChanges.slice(0, 10)
+          const hiddenCount = Math.max(0, allChanges.length - visibleChanges.length)
+          const opLabels = { update: '改', add: '增', clone: '复' }
+
+          return h(
+            'div',
+            {
+              className: `xht-diff-card ${reverted ? 'is-reverted' : ''}`,
+              'data-xiahua-table-diff': 'applied',
+              'data-edit-id': editId,
+            },
+            h(
+              'div',
+              { className: 'xht-diff-header' },
+              h(
+                'div',
+                { className: 'xht-diff-title-row' },
+                h(TableIcon, { size: 15, className: 'xht-diff-icon-ok' }),
+                h('span', { className: 'xht-diff-table-name', title: meta.relPath || meta.fileName }, meta.fileName || '策划表格'),
+                meta.sheet ? h('span', { className: 'xht-diff-sheet-pill' }, `→ ${meta.sheet}`) : null,
+                h(
+                  'span',
+                  { className: 'xht-diff-stats' },
+                  `影响 ${meta.affectedRowCount || 0} 行 · ${meta.totalCellChanges || allChanges.length} 处字段变更`,
+                ),
+              ),
+              h(
+                'span',
+                { className: `xht-diff-badge ${reverted ? 'xht-diff-badge-reverted' : 'xht-diff-badge-ok'}` },
+                reverted ? '已撤回' : '已安全写盘',
+              ),
+            ),
+            h(
+              'div',
+              { className: 'xht-diff-table-wrap' },
+              h(
+                'table',
+                { className: 'xht-diff-table' },
+                h(
+                  'thead',
+                  null,
+                  h(
+                    'tr',
+                    null,
+                    h('th', { style: { width: '124px' } }, '行号 (主键ID)'),
+                    h('th', { style: { width: '168px' } }, '字段列名 (列字母)'),
+                    h('th', null, '旧值 → 新值'),
+                  ),
+                ),
+                h(
+                  'tbody',
+                  null,
+                  ...visibleChanges.map((item, idx) =>
+                    h(
+                      'tr',
+                      { key: `${item.row}-${item.colLetter}-${idx}` },
+                      h(
+                        'td',
+                        { className: 'xht-diff-col-row' },
+                        h('span', { className: `xht-diff-op xht-diff-op-${item.op || 'update'}` }, opLabels[item.op] || '改'),
+                        h('span', { className: 'xht-diff-mono' }, `R${item.row}`),
+                        item.primaryKey && item.primaryKey !== `R${item.row}`
+                          ? h('span', { className: 'xht-diff-pk' }, `(${item.primaryKey})`)
+                          : null,
+                      ),
+                      h(
+                        'td',
+                        { className: 'xht-diff-col-field', title: `${item.colKey} / ${item.colLabel}` },
+                        h('span', { className: 'xht-diff-field-label' }, item.colLabel || item.colKey),
+                        h('span', { className: 'xht-diff-col-letter' }, `${item.colLetter}(${item.colKey})`),
+                      ),
+                      h(
+                        'td',
+                        { className: 'xht-diff-col-val' },
+                        h('span', { className: 'xht-diff-old', title: item.oldValue }, item.oldValue === '' ? '（空）' : item.oldValue),
+                        h('span', { className: 'xht-diff-arrow' }, '→'),
+                        h('span', { className: 'xht-diff-new', title: item.newValue }, item.newValue === '' ? '（空）' : item.newValue),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              hiddenCount > 0
+                ? h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'xht-diff-more-btn',
+                      onClick: () => setExpandedAll(true),
+                    },
+                    `展开其余 ${hiddenCount} 处变更明细`,
+                  )
+                : null,
+            ),
+            h(
+              'div',
+              { className: 'xht-diff-footer' },
+              h(
+                'div',
+                { className: 'xht-diff-footer-actions' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'xht-diff-btn',
+                    'data-xiahua-diff-open': '1',
+                    onClick: () => openDiffFileInEditor(meta.filePath, meta.fileName, meta.relPath),
+                  },
+                  '在表格编辑器中打开',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: `xht-diff-btn ${reverted ? 'is-disabled' : 'xht-diff-btn-danger'}`,
+                    'data-xiahua-diff-revert': editId,
+                    disabled: reverting || reverted,
+                    onClick: handleRevert,
+                  },
+                  reverting ? '正在撤回...' : (reverted ? '已撤回本次修改' : '一键撤回本次修改'),
+                ),
+              ),
+              actionMsg ? h('span', { className: 'xht-diff-feedback-ok' }, actionMsg) : null,
+              actionErr ? h('span', { className: 'xht-diff-feedback-err' }, actionErr) : null,
+            ),
+          )
+        }
+
+        // 其他校验错误（如列名拼写错误提示等）
+        const fallbackText = extractToolText(block) || '改表未执行'
+        return h(
+          'div',
+          { className: 'xht-diff-card xht-diff-error', 'data-xiahua-table-diff': 'error' },
+          h(
+            'div',
+            { className: 'xht-diff-header' },
+            h('span', { className: 'xht-diff-table-name' }, '策划表格安全修改'),
+            h('span', { className: 'xht-diff-badge xht-diff-badge-err' }, '未执行'),
+          ),
+          h('div', { className: 'xht-diff-conflict-msg' }, fallbackText),
+        )
+      }
+
+      ctx.effect(
+        () => ctx.slots.inject('tool.call.toolview', () => ctx.slots.register(
+          { name: 'tool.call.toolview', key: 'xiahua_table_edit' },
+          TableEditDiffCard,
+        )),
+        'xiahua-tables: edit diff toolview',
+      )
+
       // 2. 注册全局快捷键（可选，非阻塞）
       ctx.inject(['shortcuts'], (sCtx) => {
         sCtx.effect(() => sCtx.shortcuts.register({
@@ -1599,6 +1890,328 @@ window.__ModuleLoader__.load({
           .xht-spin {
             animation: xhtSpin 0.85s linear infinite;
           }
+
+          /* ─── 对话内字段级可视化 Diff 卡片（tool.call.toolview: xiahua_table_edit） ─── */
+          .xht-diff-card {
+            margin: 6px 0;
+            border-radius: var(--dsw-radius-md, 10px);
+            corner-shape: superellipse(1.5);
+            background: var(--dsw-alias-bg-layer-1, #f8fafc);
+            border: 0.5px solid var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.12));
+            color: var(--dsw-alias-label-primary, #1f2329);
+            font-size: 12.5px;
+            overflow: hidden;
+          }
+          .xht-diff-card.is-reverted {
+            opacity: 0.84;
+          }
+          .xht-diff-card.xht-diff-conflict {
+            border-color: rgba(217, 119, 6, 0.42);
+            background: rgba(245, 158, 11, 0.06);
+          }
+          .xht-diff-card.xht-diff-error {
+            border-color: rgba(220, 38, 38, 0.35);
+            background: rgba(239, 68, 68, 0.05);
+          }
+          .xht-diff-pending {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 9px 12px;
+            color: var(--dsw-alias-label-secondary);
+          }
+          .xht-diff-dot {
+            width: 8px;
+            height: 8px;
+            border-radius: 999px;
+            background: var(--dsw-alias-brand-primary, #2563eb);
+            animation: xhtPulse 1.1s ease-in-out infinite;
+            flex: none;
+          }
+          @keyframes xhtPulse {
+            0%, 100% { opacity: 0.35; transform: scale(0.9); }
+            50% { opacity: 1; transform: scale(1.1); }
+          }
+          .xht-diff-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 9px 12px;
+            border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.08));
+            flex-wrap: wrap;
+          }
+          .xht-diff-title-row {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            min-width: 0;
+            flex-wrap: wrap;
+          }
+          .xht-diff-icon-ok { color: #16a34a; flex: none; }
+          .xht-diff-icon-warn { color: #d97706; flex: none; }
+          [data-ds-dark-theme] .xht-diff-icon-ok { color: #4ade80; }
+          [data-ds-dark-theme] .xht-diff-icon-warn { color: #fbbf24; }
+          .xht-diff-table-name {
+            font-weight: 600;
+            font-size: 13px;
+            color: var(--dsw-alias-label-primary);
+          }
+          .xht-diff-sheet-pill {
+            padding: 1px 6px;
+            border-radius: 5px;
+            background: var(--dsw-alias-bg-layer-2, rgba(15, 23, 42, 0.06));
+            color: var(--dsw-alias-label-secondary);
+            font-size: 11.5px;
+            font-weight: 500;
+          }
+          .xht-diff-stats {
+            font-size: 11.5px;
+            color: var(--dsw-alias-label-tertiary);
+          }
+          .xht-diff-badge {
+            padding: 2px 8px;
+            border-radius: 999px;
+            font-size: 11px;
+            font-weight: 600;
+            flex: none;
+          }
+          .xht-diff-badge-ok {
+            background: rgba(22, 163, 74, 0.12);
+            color: #15803d;
+          }
+          .xht-diff-badge-reverted {
+            background: var(--dsw-alias-bg-layer-2, rgba(100, 116, 139, 0.14));
+            color: var(--dsw-alias-label-secondary);
+          }
+          .xht-diff-badge-warn {
+            background: rgba(217, 119, 6, 0.15);
+            color: #b45309;
+          }
+          .xht-diff-badge-err {
+            background: rgba(220, 38, 38, 0.12);
+            color: #b91c1c;
+          }
+          [data-ds-dark-theme] .xht-diff-badge-ok {
+            background: rgba(74, 222, 128, 0.16);
+            color: #86efac;
+          }
+          [data-ds-dark-theme] .xht-diff-badge-warn {
+            background: rgba(251, 191, 36, 0.18);
+            color: #fcd34d;
+          }
+          [data-ds-dark-theme] .xht-diff-badge-err {
+            background: rgba(248, 113, 113, 0.16);
+            color: #fca5a5;
+          }
+          .xht-diff-conflict-msg {
+            padding: 9px 12px 4px;
+            line-height: 1.55;
+            white-space: pre-wrap;
+            color: var(--dsw-alias-label-primary);
+          }
+          .xht-diff-conflict-hint {
+            padding: 2px 12px 10px;
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--dsw-alias-label-secondary);
+          }
+          .xht-diff-table-wrap {
+            max-height: 268px;
+            overflow: auto;
+            background: var(--dsw-alias-bg-base, #ffffff);
+          }
+          .xht-diff-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 12px;
+          }
+          .xht-diff-table th {
+            position: sticky;
+            top: 0;
+            text-align: left;
+            padding: 6px 10px;
+            font-size: 11px;
+            font-weight: 600;
+            color: var(--dsw-alias-label-tertiary);
+            background: var(--dsw-alias-bg-layer-1, #f8fafc);
+            border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.08));
+          }
+          .xht-diff-table td {
+            padding: 6px 10px;
+            border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.06));
+            vertical-align: middle;
+          }
+          .xht-diff-table tr:last-child td {
+            border-bottom: none;
+          }
+          .xht-diff-col-row {
+            white-space: nowrap;
+          }
+          .xht-diff-op {
+            display: inline-block;
+            width: 17px;
+            height: 17px;
+            line-height: 17px;
+            text-align: center;
+            border-radius: 4px;
+            font-size: 10.5px;
+            font-weight: 600;
+            margin-right: 5px;
+          }
+          .xht-diff-op-update { background: rgba(37, 99, 235, 0.12); color: #1d4ed8; }
+          .xht-diff-op-add { background: rgba(22, 163, 74, 0.12); color: #15803d; }
+          .xht-diff-op-clone { background: rgba(147, 51, 234, 0.12); color: #7e22ce; }
+          [data-ds-dark-theme] .xht-diff-op-update { background: rgba(96, 165, 250, 0.18); color: #93c5fd; }
+          [data-ds-dark-theme] .xht-diff-op-add { background: rgba(74, 222, 128, 0.18); color: #86efac; }
+          [data-ds-dark-theme] .xht-diff-op-clone { background: rgba(192, 132, 252, 0.18); color: #d8b4fe; }
+          .xht-diff-mono {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-weight: 600;
+          }
+          .xht-diff-pk {
+            margin-left: 4px;
+            color: var(--dsw-alias-label-secondary);
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 11.5px;
+          }
+          .xht-diff-col-field {
+            display: flex;
+            flex-direction: column;
+            gap: 1px;
+          }
+          .xht-diff-field-label {
+            font-weight: 500;
+            color: var(--dsw-alias-label-primary);
+          }
+          .xht-diff-col-letter {
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            font-size: 10.5px;
+            color: var(--dsw-alias-label-tertiary);
+          }
+          .xht-diff-col-val {
+            word-break: break-all;
+            line-height: 1.5;
+          }
+          .xht-diff-old {
+            display: inline-block;
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: rgba(239, 68, 68, 0.10);
+            color: #b91c1c;
+            text-decoration: line-through;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            max-width: 240px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
+          }
+          .xht-diff-arrow {
+            margin: 0 6px;
+            color: var(--dsw-alias-label-tertiary);
+            font-weight: 600;
+          }
+          .xht-diff-new {
+            display: inline-block;
+            padding: 1px 5px;
+            border-radius: 4px;
+            background: rgba(22, 163, 74, 0.13);
+            color: #15803d;
+            font-weight: 600;
+            font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+            max-width: 260px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+            vertical-align: middle;
+          }
+          [data-ds-dark-theme] .xht-diff-old {
+            background: rgba(248, 113, 113, 0.16);
+            color: #fca5a5;
+          }
+          [data-ds-dark-theme] .xht-diff-new {
+            background: rgba(74, 222, 128, 0.16);
+            color: #86efac;
+          }
+          .xht-diff-more-btn {
+            display: block;
+            width: 100%;
+            padding: 6px;
+            border: none;
+            border-top: 0.5px solid var(--dsw-alias-border-l3);
+            background: transparent;
+            color: var(--dsw-alias-label-secondary);
+            font-size: 11.5px;
+            cursor: pointer;
+          }
+          .xht-diff-more-btn:hover {
+            background: var(--dsw-alias-interactive-bg-hover);
+            color: var(--dsw-alias-label-primary);
+          }
+          .xht-diff-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            padding: 8px 12px;
+            border-top: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.08));
+            flex-wrap: wrap;
+          }
+          .xht-diff-footer-actions {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            flex-wrap: wrap;
+          }
+          .xht-diff-btn {
+            height: 26px;
+            padding: 0 10px;
+            border-radius: var(--dsw-radius-sm, 6px);
+            border: 0.5px solid var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.15));
+            background: var(--dsw-alias-bg-base, #ffffff);
+            color: var(--dsw-alias-label-primary);
+            font-size: 11.5px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: background 120ms ease, border-color 120ms ease, opacity 120ms ease;
+          }
+          .xht-diff-btn:hover:not(:disabled) {
+            background: var(--dsw-alias-interactive-bg-hover);
+          }
+          .xht-diff-btn-primary {
+            background: var(--dsw-alias-brand-primary, #1f2329);
+            border-color: transparent;
+            color: var(--dsw-alias-bg-base, #ffffff);
+          }
+          .xht-diff-btn-primary:hover:not(:disabled) {
+            opacity: 0.9;
+            background: var(--dsw-alias-brand-primary, #1f2329);
+          }
+          .xht-diff-btn-danger {
+            border-color: rgba(220, 38, 38, 0.35);
+            color: #b91c1c;
+          }
+          .xht-diff-btn-danger:hover:not(:disabled) {
+            background: rgba(239, 68, 68, 0.08);
+          }
+          [data-ds-dark-theme] .xht-diff-btn-danger {
+            border-color: rgba(248, 113, 113, 0.35);
+            color: #fca5a5;
+          }
+          .xht-diff-btn:disabled,
+          .xht-diff-btn.is-disabled {
+            opacity: 0.55;
+            cursor: not-allowed;
+          }
+          .xht-diff-feedback-ok {
+            font-size: 11.5px;
+            color: #15803d;
+          }
+          .xht-diff-feedback-err {
+            font-size: 11.5px;
+            color: #b91c1c;
+          }
+          [data-ds-dark-theme] .xht-diff-feedback-ok { color: #86efac; }
+          [data-ds-dark-theme] .xht-diff-feedback-err { color: #fca5a5; }
         `
         document.head.appendChild(style)
         return () => { style.remove() }

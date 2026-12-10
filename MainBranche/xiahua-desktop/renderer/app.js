@@ -130,6 +130,7 @@
         isVisible: () => currentMode === 'tables',
         openDesignTablesSettings: () => openDshSettingsTab('xiahua-design-tables'),
       });
+      window.__XIAHUA_TABLES_EDITOR__ = tablesEditor;
     }
     return tablesEditor;
   }

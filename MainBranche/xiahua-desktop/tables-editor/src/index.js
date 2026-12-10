@@ -448,6 +448,17 @@ function createTablesEditor(mountEl, hooks = {}) {
     `;
   }
 
+  function syncTabLockState(tab, closed = false) {
+    if (!tab?.filePath || typeof tablesApi.syncLock !== 'function') return;
+    tablesApi.syncLock({
+      filePath: tab.filePath,
+      fileName: tab.fileName,
+      isDirty: Boolean(tab.dirty),
+      mtimeMs: Number(tab.mtimeMs || 0),
+      closed: Boolean(closed),
+    }).catch(() => {});
+  }
+
   // ─── 文件打开 / 重新加载 / 保存 / 关闭 ────────────────────────────────────
 
   async function mountOrReloadTab(tab, payload, { isInitialOpen = false } = {}) {
@@ -471,6 +482,7 @@ function createTablesEditor(mountEl, hooks = {}) {
       onDirtyChange: (isDirty) => {
         if (tab.dirty !== isDirty) {
           tab.dirty = isDirty;
+          syncTabLockState(tab, false);
           renderTabs();
           if (tab.key === activeKey) renderToolbarAndBanners();
         }
@@ -502,6 +514,7 @@ function createTablesEditor(mountEl, hooks = {}) {
     if (tab.onlyMineEnabled) {
       applyOnlyMineOnActiveSheet(tab, { silent: true });
     }
+    syncTabLockState(tab, false);
   }
 
   async function openFile(filePath, { projectName = '' } = {}) {
@@ -571,6 +584,7 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   async function reloadTabFromDisk(tab, { auto = false } = {}) {
     if (!tab) return false;
+    const prevSheetName = tab.host?.workbook?.getActiveSheet?.()?.getSheetName?.() || '';
     setLoading(true, `正在刷新 ${tab.fileName}...`);
     try {
       const res = await tablesApi.read({ filePath: tab.filePath, projectName: tab.projectName });
@@ -579,6 +593,15 @@ function createTablesEditor(mountEl, hooks = {}) {
         return false;
       }
       await mountOrReloadTab(tab, res, { isInitialOpen: false });
+      if (prevSheetName && tab.host?.workbook) {
+        const matchSheet = tab.host.workbook.getSheets?.().find((s) => s.getSheetName?.() === prevSheetName);
+        if (matchSheet) {
+          tab.host.runWithoutDirty(() => {
+            tab.host.workbook.setActiveSheet(matchSheet);
+          });
+          refreshSheetContext(tab);
+        }
+      }
       renderTabs();
       if (tab.key === activeKey) renderToolbarAndBanners();
       notify(auto ? `检测到「${tab.fileName}」磁盘更新，已自动刷新` : `已刷新「${tab.fileName}」`);
@@ -608,6 +631,7 @@ function createTablesEditor(mountEl, hooks = {}) {
       tab.mtimeMs = res.mtimeMs || tab.mtimeMs;
       tab.lastSavedAt = res.savedAt || Date.now();
       tab.externalNotice = null;
+      syncTabLockState(tab, false);
       notify(`已保存「${tab.fileName}」`);
       return { ok: true, savedAt: tab.lastSavedAt };
     } finally {
@@ -632,6 +656,7 @@ function createTablesEditor(mountEl, hooks = {}) {
     }
     tab.slotEl.remove();
     tabs.splice(idx, 1);
+    syncTabLockState(tab, true);
     tablesApi.watchStop(tab.filePath).catch(() => {});
 
     if (activeKey === key) {
@@ -816,7 +841,9 @@ function createTablesEditor(mountEl, hooks = {}) {
       void reloadTabFromDisk(tab, { auto: true });
     } else {
       tab.externalNotice = { type: 'changed' };
+      renderTabs();
       if (tab.key === activeKey) renderToolbarAndBanners();
+      notify(`「${tab.fileName}」磁盘内容已变化，已保留你的未保存修改，请在顶部选择保留或重载`);
     }
   });
 

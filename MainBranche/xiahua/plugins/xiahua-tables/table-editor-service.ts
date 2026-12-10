@@ -1,0 +1,677 @@
+/**
+ * 虾滑 V2 安全改表引擎（三重防冲突保险 + 字段级 Diff 明细 + 原子备份与一键撤回）。
+ *
+ * 三重防冲突保险（写入前按顺序严格校验）：
+ * 1. Univer 编辑器脏状态协同锁：目标表在桌面端编辑器处于 `isDirty: true` 时硬性拦截，绝不静默覆盖；
+ * 2. 乐观基线校验：对比基准 `mtimeMs` 与磁盘最新 `mtimeMs`，发现思考期间外部改动立即拦截；
+ * 3. 外部 Excel / WPS 占用检测 + 写前自动备份到 `$DSH_HOME/table-backups/` + 临时文件写后校验 + 原子 rename。
+ */
+import { randomBytes } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
+import { basename, dirname, extname, join, resolve } from 'node:path'
+import { checkEditorTableLock, checkExternalFileLock } from './lock-reader.ts'
+import type { SheetColumnDef } from './spreadsheet-loader.ts'
+import {
+  coerceCellWriteValue,
+  extractCellText,
+  loadExcelJS,
+  parseDelimitedText,
+  readTableMatrices,
+  resolveColumnOrSuggest,
+  serializeDelimitedRows,
+  SUPPORTED_EDIT_EXTS,
+} from './spreadsheet-loader.ts'
+import type { CrossTableIndexEngine } from './table-index.ts'
+
+const MAX_HISTORY_RECORDS = 200
+
+export interface TableCellDiffItem {
+  readonly op: 'update' | 'add' | 'clone'
+  readonly row: number // 1-based Excel 行号
+  readonly primaryKey: string
+  readonly colLetter: string
+  readonly colKey: string
+  readonly colLabel: string
+  readonly oldValue: string
+  readonly newValue: string
+}
+
+export interface TableEditUpdateOp {
+  readonly row?: number
+  readonly primaryKey?: string | number
+  readonly match?: Readonly<Record<string, unknown>>
+  readonly set: Readonly<Record<string, unknown>>
+}
+
+export interface TableEditCloneOp {
+  readonly templateRow?: number
+  readonly templatePrimaryKey?: string | number
+  readonly overrides: Readonly<Record<string, unknown>>
+}
+
+export interface TableEditRequest {
+  readonly table: string
+  readonly sheet?: string
+  readonly expectedMtimeMs?: number
+  readonly forceOverwriteEditorDirty?: boolean
+  readonly updates?: readonly TableEditUpdateOp[]
+  readonly appendRows?: readonly Readonly<Record<string, unknown>>[]
+  readonly cloneRows?: readonly TableEditCloneOp[]
+  readonly reason?: string
+}
+
+export interface TableEditConflictResult {
+  readonly ok: false
+  readonly conflict: 'EDITOR_DIRTY' | 'STALE_BASELINE' | 'EXTERNAL_LOCK'
+  readonly message: string
+  readonly filePath: string
+  readonly fileName: string
+  readonly relPath: string
+  readonly sheet?: string
+  readonly diskMtimeMs?: number
+  readonly expectedMtimeMs?: number
+  readonly hint: string
+}
+
+export interface TableEditSuccessResult {
+  readonly ok: true
+  readonly editId: string
+  readonly filePath: string
+  readonly fileName: string
+  readonly relPath: string
+  readonly sheet: string
+  readonly affectedRowCount: number
+  readonly totalCellChanges: number
+  readonly backupPath: string
+  readonly newMtimeMs: number
+  readonly changes: readonly TableCellDiffItem[]
+  readonly truncatedChanges: boolean
+}
+
+export type TableEditResult = TableEditSuccessResult | TableEditConflictResult
+
+export interface EditHistoryRecord {
+  readonly editId: string
+  readonly filePath: string
+  readonly fileName: string
+  readonly relPath: string
+  readonly sheet: string
+  readonly backupPath: string
+  readonly createdAt: string
+  readonly affectedRowCount: number
+  readonly totalCellChanges: number
+  reverted: boolean
+  revertedAt?: string
+}
+
+function makeEditId(): string {
+  const ts = new Date().toISOString().replace(/[-:.TZ]/g, '').slice(0, 14)
+  return `tbl_${ts}_${randomBytes(3).toString('hex')}`
+}
+
+function sanitizeBaseName(name: string): string {
+  return name.replace(/[^a-zA-Z0-9\u4e00-\u9fff._-]/g, '_').slice(0, 64)
+}
+
+function cloneCellStyle(style: any): any {
+  if (!style || typeof style !== 'object') return undefined
+  try {
+    return structuredClone(style)
+  } catch {
+    return JSON.parse(JSON.stringify(style))
+  }
+}
+
+export class SafeTableEditorService {
+  private readonly dshHome: string
+  private readonly indexEngine: CrossTableIndexEngine
+
+  constructor(dshHome: string, indexEngine: CrossTableIndexEngine) {
+    this.dshHome = dshHome
+    this.indexEngine = indexEngine
+  }
+
+  private get backupsDir(): string {
+    return join(this.dshHome, 'table-backups')
+  }
+
+  private get historyFile(): string {
+    return join(this.backupsDir, 'history.json')
+  }
+
+  private readHistory(): EditHistoryRecord[] {
+    if (!existsSync(this.historyFile)) return []
+    try {
+      const parsed = JSON.parse(readFileSync(this.historyFile, 'utf8'))
+      return Array.isArray(parsed) ? parsed : []
+    } catch {
+      return []
+    }
+  }
+
+  private writeHistory(records: readonly EditHistoryRecord[]): void {
+    mkdirSync(this.backupsDir, { recursive: true })
+    const trimmed = records.slice(-MAX_HISTORY_RECORDS)
+    const tmp = `${this.historyFile}.${process.pid}.tmp`
+    writeFileSync(tmp, `${JSON.stringify(trimmed, null, 2)}\n`, 'utf8')
+    renameSync(tmp, this.historyFile)
+  }
+
+  getEditStatus(editId: string): { exists: boolean; reverted: boolean; revertedAt?: string; filePath?: string; fileName?: string; sheet?: string } {
+    const clean = String(editId || '').trim()
+    if (!clean) return { exists: false, reverted: false }
+    const hit = this.readHistory().find((r) => r.editId === clean)
+    if (!hit) return { exists: false, reverted: false }
+    return {
+      exists: true,
+      reverted: Boolean(hit.reverted),
+      revertedAt: hit.revertedAt,
+      filePath: hit.filePath,
+      fileName: hit.fileName,
+      sheet: hit.sheet,
+    }
+  }
+
+  /** 对目标表执行三重防冲突安全写入，返回精确字段级 Diff。 */
+  async applyEdit(
+    excelFolder: string,
+    req: TableEditRequest,
+    ignoredKeywords: readonly string[] = [],
+  ): Promise<TableEditResult> {
+    const { store } = await this.indexEngine.ensureSynced(excelFolder, ignoredKeywords)
+    const fileRec = this.indexEngine.resolveTableFile(store, req.table)
+    const targetPath = fileRec.absPath
+    const ext = extname(targetPath).toLowerCase()
+    if (!SUPPORTED_EDIT_EXTS.has(ext)) {
+      throw new Error(`暂不支持直接写回 ${ext} 格式，请转换为 .xlsx / .csv / .tsv 后再修改`)
+    }
+
+    const updates = Array.isArray(req.updates) ? req.updates : []
+    const appendRows = Array.isArray(req.appendRows) ? req.appendRows : []
+    const cloneRows = Array.isArray(req.cloneRows) ? req.cloneRows : []
+    if (updates.length === 0 && appendRows.length === 0 && cloneRows.length === 0) {
+      throw new Error('未提供任何修改操作（请至少传入 updates、appendRows 或 cloneRows 之一）')
+    }
+
+    // ── Gate 1：Univer 编辑器未保存脏状态协同锁（硬性拦截） ───────────────────
+    const editorLock = checkEditorTableLock(this.dshHome, targetPath)
+    if (editorLock?.isDirty && !req.forceOverwriteEditorDirty) {
+      return {
+        ok: false,
+        conflict: 'EDITOR_DIRTY',
+        filePath: targetPath,
+        fileName: fileRec.fileName,
+        relPath: fileRec.relPath,
+        sheet: req.sheet,
+        message: `写入已拦截：策划表格「${fileRec.fileName}」当前正在表格编辑器中打开且存在未保存修改（isDirty: true）。为防止冲掉策划手头编辑，本次未落盘。`,
+        hint: '请主动向策划确认（建议使用 ask_user_question 或明确提示）：1) 请策划先切换到「表格」页按 Ctrl+S 保存后再重试；2) 或由策划明确同意放弃编辑器内未保存修改后，再带 forceOverwriteEditorDirty=true 重新写入。',
+      }
+    }
+
+    // ── Gate 2：乐观基线校验（防思考期间磁盘过期覆盖） ───────────────────────
+    const currentStat = statSync(targetPath)
+    const baselineMtime =
+      typeof req.expectedMtimeMs === 'number' && Number.isFinite(req.expectedMtimeMs) && req.expectedMtimeMs > 0
+        ? req.expectedMtimeMs
+        : this.indexEngine.getObservedBaseline(targetPath)
+
+    if (baselineMtime && Math.abs(currentStat.mtimeMs - baselineMtime) > 10) {
+      return {
+        ok: false,
+        conflict: 'STALE_BASELINE',
+        filePath: targetPath,
+        fileName: fileRec.fileName,
+        relPath: fileRec.relPath,
+        sheet: req.sheet,
+        diskMtimeMs: currentStat.mtimeMs,
+        expectedMtimeMs: baselineMtime,
+        message: `写入已拦截：表格「${fileRec.fileName}」自上次读取后已被磁盘更新（基准 mtimeMs=${Math.round(baselineMtime)}，当前磁盘 mtimeMs=${Math.round(currentStat.mtimeMs)}）。`,
+        hint: '请先重新调用 xiahua_table_query 读取最新行数据核对后再执行修改。',
+      }
+    }
+
+    // ── Gate 3：外部 Excel / WPS 占用检测 ────────────────────────────────────
+    const extLock = checkExternalFileLock(targetPath)
+    if (extLock.locked) {
+      return {
+        ok: false,
+        conflict: 'EXTERNAL_LOCK',
+        filePath: targetPath,
+        fileName: fileRec.fileName,
+        relPath: fileRec.relPath,
+        sheet: req.sheet,
+        message: `写入已拦截：${extLock.reason}`,
+        hint: '请提醒策划先关闭外部 Excel / WPS 中打开的该文件，然后重试。',
+      }
+    }
+
+    // 解析目标 Sheet 结构与数据
+    const sheets = await readTableMatrices(targetPath)
+    let targetMatrix = req.sheet
+      ? sheets.find((s) => s.sheetName.toLowerCase() === req.sheet!.trim().toLowerCase())
+      : sheets.find((s) => !ignoredKeywords.some((kw) => kw && s.sheetName.toLowerCase().includes(kw.toLowerCase()))) ?? sheets[0]
+
+    if (!targetMatrix) {
+      throw new Error(`表格「${fileRec.fileName}」中未找到 Sheet「${req.sheet || ''}」。可用 Sheet：${sheets.map((s) => s.sheetName).join('、')}`)
+    }
+
+    const schema = targetMatrix.schema
+    const cols = schema.columns
+    const pkCol = cols.find((c) => c.colIndex === schema.idColIndex) ?? cols[0]
+    if (!pkCol) {
+      throw new Error(`Sheet「${schema.sheetName}」未检测到有效表头列`)
+    }
+
+    const resolveColStrict = (colName: string): SheetColumnDef => {
+      const r = resolveColumnOrSuggest(cols, colName)
+      if (!r.ok) {
+        throw new Error(`改表列名错误（${fileRec.fileName} → ${schema.sheetName}）：${r.error}`)
+      }
+      return r.column
+    }
+
+    // 预先严格校验全部列名并规划变更计划（任何错误都在写盘前抛出，保证原子零副作用）
+    const changes: TableCellDiffItem[] = []
+    const affectedRows = new Set<number>()
+    const resolvedUpdates: Array<{ rowNum: number; pk: string; fields: Array<{ col: SheetColumnDef; value: string | number | boolean; newText: string }> }> = []
+
+    const findRowNumByMatch = (op: TableEditUpdateOp): number[] => {
+      if (typeof op.row === 'number' && Number.isInteger(op.row)) {
+        if (op.row < schema.dataStartRow) {
+          throw new Error(`禁止修改表头区行号 R${op.row}（数据行从第 ${schema.dataStartRow} 行开始）`)
+        }
+        if (op.row > targetMatrix!.rows.length) {
+          throw new Error(`行号 R${op.row} 超出当前总行数（${targetMatrix!.rows.length}），如需新增请使用 appendRows 或 cloneRows`)
+        }
+        return [op.row]
+      }
+
+      const matchPairs: Array<{ col: SheetColumnDef; val: string }> = []
+      if (op.primaryKey !== undefined && op.primaryKey !== null && String(op.primaryKey).trim() !== '') {
+        matchPairs.push({ col: pkCol, val: String(op.primaryKey).trim().toLowerCase() })
+      }
+      if (op.match && typeof op.match === 'object') {
+        for (const [k, v] of Object.entries(op.match)) {
+          matchPairs.push({ col: resolveColStrict(k), val: String(v ?? '').trim().toLowerCase() })
+        }
+      }
+      if (matchPairs.length === 0) {
+        throw new Error('每条 update 操作必须指定 row、primaryKey 或 match 定位条件')
+      }
+
+      const hits: number[] = []
+      for (let r = schema.dataStartRow - 1; r < targetMatrix!.rows.length; r++) {
+        const rowArr = targetMatrix!.rows[r] ?? []
+        const ok = matchPairs.every((p) => (rowArr[p.col.colIndex] ?? '').trim().toLowerCase() === p.val)
+        if (ok) hits.push(r + 1)
+      }
+      if (hits.length === 0) {
+        throw new Error(`在 ${fileRec.fileName} → ${schema.sheetName} 未找到符合条件的数据行：${JSON.stringify(op.primaryKey ?? op.match)}`)
+      }
+      return hits
+    }
+
+    for (const op of updates) {
+      if (!op?.set || typeof op.set !== 'object' || Object.keys(op.set).length === 0) {
+        throw new Error('update 操作的 set 字段不能为空')
+      }
+      const rowNums = findRowNumByMatch(op)
+      const parsedFields = Object.entries(op.set).map(([colName, rawVal]) => {
+        const col = resolveColStrict(colName)
+        const coerced = coerceCellWriteValue(rawVal, col)
+        return { col, value: coerced, newText: extractCellText(coerced) }
+      })
+
+      for (const rowNum of rowNums) {
+        const rowArr = targetMatrix.rows[rowNum - 1] ?? []
+        const pk = (rowArr[pkCol.colIndex] ?? '').trim() || `R${rowNum}`
+        const changedFields: typeof parsedFields = []
+        for (const f of parsedFields) {
+          const oldText = (rowArr[f.col.colIndex] ?? '').trim()
+          if (oldText !== f.newText) {
+            changedFields.push(f)
+            changes.push({
+              op: 'update',
+              row: rowNum,
+              primaryKey: pk,
+              colLetter: f.col.colLetter,
+              colKey: f.col.key,
+              colLabel: f.col.cnShortName || f.col.cnName || f.col.key,
+              oldValue: oldText,
+              newValue: f.newText,
+            })
+            affectedRows.add(rowNum)
+          }
+        }
+        if (changedFields.length > 0) {
+          resolvedUpdates.push({ rowNum, pk, fields: changedFields })
+        }
+      }
+    }
+
+    // 计算新增/复制行的起始行号
+    let nextAppendRow = Math.max(schema.dataStartRow, targetMatrix.rows.length + 1)
+
+    const resolvedAppends: Array<{ rowNum: number; fields: Array<{ col: SheetColumnDef; value: string | number | boolean; newText: string }> }> = []
+    for (const rowObj of appendRows) {
+      if (!rowObj || typeof rowObj !== 'object' || Object.keys(rowObj).length === 0) {
+        throw new Error('appendRows 中每一行必须是非空字段对象')
+      }
+      const rowNum = nextAppendRow++
+      const fields = Object.entries(rowObj).map(([colName, rawVal]) => {
+        const col = resolveColStrict(colName)
+        const coerced = coerceCellWriteValue(rawVal, col)
+        return { col, value: coerced, newText: extractCellText(coerced) }
+      })
+      const pkField = fields.find((f) => f.col.colIndex === pkCol.colIndex)
+      const pk = pkField?.newText || `R${rowNum}`
+      resolvedAppends.push({ rowNum, fields })
+      affectedRows.add(rowNum)
+      for (const f of fields) {
+        changes.push({
+          op: 'add',
+          row: rowNum,
+          primaryKey: pk,
+          colLetter: f.col.colLetter,
+          colKey: f.col.key,
+          colLabel: f.col.cnShortName || f.col.cnName || f.col.key,
+          oldValue: '',
+          newValue: f.newText,
+        })
+      }
+    }
+
+    const resolvedClones: Array<{ rowNum: number; templateRowNum: number; overrides: Array<{ col: SheetColumnDef; value: string | number | boolean; newText: string }> }> = []
+    for (const cloneOp of cloneRows) {
+      let templateRowNum = 0
+      if (typeof cloneOp.templateRow === 'number' && Number.isInteger(cloneOp.templateRow)) {
+        templateRowNum = cloneOp.templateRow
+      } else if (cloneOp.templatePrimaryKey !== undefined && cloneOp.templatePrimaryKey !== null) {
+        const targetPk = String(cloneOp.templatePrimaryKey).trim().toLowerCase()
+        for (let r = schema.dataStartRow - 1; r < targetMatrix.rows.length; r++) {
+          if ((targetMatrix.rows[r]?.[pkCol.colIndex] ?? '').trim().toLowerCase() === targetPk) {
+            templateRowNum = r + 1
+            break
+          }
+        }
+      }
+      if (templateRowNum < schema.dataStartRow || templateRowNum > targetMatrix.rows.length) {
+        throw new Error(`未找到可复制的模板行（templateRow=${cloneOp.templateRow ?? ''}, templatePrimaryKey=${cloneOp.templatePrimaryKey ?? ''}）`)
+      }
+      const rowNum = nextAppendRow++
+      const overrides = Object.entries(cloneOp.overrides || {}).map(([colName, rawVal]) => {
+        const col = resolveColStrict(colName)
+        const coerced = coerceCellWriteValue(rawVal, col)
+        return { col, value: coerced, newText: extractCellText(coerced) }
+      })
+      const tplArr = targetMatrix.rows[templateRowNum - 1] ?? []
+      const pkOverride = overrides.find((f) => f.col.colIndex === pkCol.colIndex)
+      const pk = pkOverride?.newText || (tplArr[pkCol.colIndex] ?? '').trim() || `R${rowNum}`
+      resolvedClones.push({ rowNum, templateRowNum, overrides })
+      affectedRows.add(rowNum)
+
+      // 记录模板复制中被覆写的关键字段差异（若无 override 则记录主键列）
+      if (overrides.length > 0) {
+        for (const f of overrides) {
+          const tplOld = (tplArr[f.col.colIndex] ?? '').trim()
+          changes.push({
+            op: 'clone',
+            row: rowNum,
+            primaryKey: pk,
+            colLetter: f.col.colLetter,
+            colKey: f.col.key,
+            colLabel: f.col.cnShortName || f.col.cnName || f.col.key,
+            oldValue: tplOld ? `(模板R${templateRowNum}) ${tplOld}` : `(模板R${templateRowNum})`,
+            newValue: f.newText,
+          })
+        }
+      } else {
+        changes.push({
+          op: 'clone',
+          row: rowNum,
+          primaryKey: pk,
+          colLetter: pkCol.colLetter,
+          colKey: pkCol.key,
+          colLabel: pkCol.cnShortName || pkCol.cnName || pkCol.key,
+          oldValue: `(复制自模板R${templateRowNum})`,
+          newValue: pk,
+        })
+      }
+    }
+
+    if (changes.length === 0) {
+      throw new Error('目标单元格的值与新值完全一致，本次无需修改磁盘文件。')
+    }
+
+    // ── 写前自动备份到 $DSH_HOME/table-backups/ ──────────────────────────────
+    const editId = makeEditId()
+    mkdirSync(this.backupsDir, { recursive: true })
+    const backupName = `${editId}_${sanitizeBaseName(basename(targetPath, ext))}${ext}`
+    const backupPath = join(this.backupsDir, backupName)
+    copyFileSync(targetPath, backupPath)
+
+    // ── 写入同目录临时文件 -> 二次解析完整性校验 -> 原子 rename ──────────────
+    const tmpPath = join(dirname(targetPath), `.${basename(targetPath, ext)}.${process.pid}.${Date.now()}.xiahua-tmp${ext}`)
+    try {
+      if (ext === '.csv' || ext === '.tsv') {
+        const delimiter = ext === '.tsv' ? '\t' : ','
+        const rawText = readFileSync(targetPath, 'utf8')
+        const hasBom = rawText.charCodeAt(0) === 0xfeff
+        const rows = parseDelimitedText(rawText, delimiter).map((r) => [...r])
+        const ensureRowLen = (rowArr: string[], minLen: number) => {
+          while (rowArr.length < minLen) rowArr.push('')
+        }
+        for (const u of resolvedUpdates) {
+          const rowArr = rows[u.rowNum - 1]
+          for (const f of u.fields) {
+            ensureRowLen(rowArr, f.col.colIndex + 1)
+            rowArr[f.col.colIndex] = f.newText
+          }
+        }
+        for (const a of resolvedAppends) {
+          const newRow = new Array<string>(schema.totalCols).fill('')
+          for (const f of a.fields) {
+            ensureRowLen(newRow, f.col.colIndex + 1)
+            newRow[f.col.colIndex] = f.newText
+          }
+          rows.push(newRow)
+        }
+        for (const c of resolvedClones) {
+          const baseRow = [...(rows[c.templateRowNum - 1] ?? [])]
+          for (const f of c.overrides) {
+            ensureRowLen(baseRow, f.col.colIndex + 1)
+            baseRow[f.col.colIndex] = f.newText
+          }
+          rows.push(baseRow)
+        }
+        const serialized = (hasBom ? '\uFEFF' : '') + serializeDelimitedRows(rows, delimiter)
+        writeFileSync(tmpPath, serialized, 'utf8')
+      } else {
+        // ExcelJS 保样式精确修改（保留所有 Sheet、样式、列宽、合并单元格与公式）
+        const ExcelJS = loadExcelJS()
+        const wb = new ExcelJS.Workbook()
+        await wb.xlsx.readFile(targetPath)
+        const ws = wb.getWorksheet(schema.sheetName)
+        if (!ws) throw new Error(`写回时未找到工作表「${schema.sheetName}」`)
+
+        for (const u of resolvedUpdates) {
+          const row = ws.getRow(u.rowNum)
+          for (const f of u.fields) {
+            row.getCell(f.col.colIndex + 1).value = f.value
+          }
+          row.commit()
+        }
+
+        const styleTemplateRowNum = Math.max(schema.dataStartRow, targetMatrix.rows.length)
+        const styleTemplateRow = ws.getRow(styleTemplateRowNum)
+
+        for (const a of resolvedAppends) {
+          const row = ws.getRow(a.rowNum)
+          if (styleTemplateRow?.height) row.height = styleTemplateRow.height
+          for (let c = 1; c <= schema.totalCols; c++) {
+            const st = cloneCellStyle(styleTemplateRow.getCell(c).style)
+            if (st) row.getCell(c).style = st
+          }
+          for (const f of a.fields) {
+            row.getCell(f.col.colIndex + 1).value = f.value
+          }
+          row.commit()
+        }
+
+        for (const cl of resolvedClones) {
+          const tplRow = ws.getRow(cl.templateRowNum)
+          const row = ws.getRow(cl.rowNum)
+          if (tplRow.height) row.height = tplRow.height
+          const maxCol = Math.max(schema.totalCols, tplRow.cellCount || 0)
+          for (let c = 1; c <= maxCol; c++) {
+            const srcCell = tplRow.getCell(c)
+            const dstCell = row.getCell(c)
+            dstCell.value = srcCell.value
+            const st = cloneCellStyle(srcCell.style)
+            if (st) dstCell.style = st
+          }
+          for (const f of cl.overrides) {
+            row.getCell(f.col.colIndex + 1).value = f.value
+          }
+          row.commit()
+        }
+
+        await wb.xlsx.writeFile(tmpPath)
+
+        // 写后二次解析完整性校验（确保临时文件结构完好再原子替换）
+        const verifyWb = new ExcelJS.Workbook()
+        await verifyWb.xlsx.readFile(tmpPath)
+        if (!verifyWb.getWorksheet(schema.sheetName)) {
+          throw new Error('写后完整性校验失败：目标 Sheet 缺失，已中止替换以保护原表')
+        }
+      }
+
+      renameSync(tmpPath, targetPath)
+    } catch (err) {
+      if (existsSync(tmpPath)) {
+        try {
+          unlinkSync(tmpPath)
+        } catch {
+          // ignore
+        }
+      }
+      throw err
+    }
+
+    const newStat = statSync(targetPath)
+    this.indexEngine.recordObservedBaseline(targetPath, newStat.mtimeMs)
+    // 立即增量刷新索引，保证后续查询毫秒同步
+    await this.indexEngine.ensureSynced(excelFolder, ignoredKeywords).catch(() => {})
+
+    // 写入可追溯历史，支持卡片「一键撤回」
+    const history = this.readHistory()
+    history.push({
+      editId,
+      filePath: targetPath,
+      fileName: fileRec.fileName,
+      relPath: fileRec.relPath,
+      sheet: schema.sheetName,
+      backupPath,
+      createdAt: new Date().toISOString(),
+      affectedRowCount: affectedRows.size,
+      totalCellChanges: changes.length,
+      reverted: false,
+    })
+    this.writeHistory(history)
+
+    const MAX_DIFF_PREVIEW = 40
+    return {
+      ok: true,
+      editId,
+      filePath: targetPath,
+      fileName: fileRec.fileName,
+      relPath: fileRec.relPath,
+      sheet: schema.sheetName,
+      affectedRowCount: affectedRows.size,
+      totalCellChanges: changes.length,
+      backupPath,
+      newMtimeMs: newStat.mtimeMs,
+      changes: changes.slice(0, MAX_DIFF_PREVIEW),
+      truncatedChanges: changes.length > MAX_DIFF_PREVIEW,
+    }
+  }
+
+  /** 一键撤回指定 editId 的表格修改（从备份原子恢复，并同样校验编辑器脏锁与外部占用）。 */
+  async revertEdit(
+    editId: string,
+    options: { excelFolder?: string; ignoredKeywords?: readonly string[]; forceOverwriteEditorDirty?: boolean } = {},
+  ): Promise<{ ok: true; editId: string; filePath: string; fileName: string; sheet: string; restoredMtimeMs: number } | { ok: false; conflict?: string; error: string }> {
+    const cleanId = String(editId || '').trim()
+    if (!cleanId) return { ok: false, error: '缺少 editId 参数' }
+
+    const history = this.readHistory()
+    const record = history.find((r) => r.editId === cleanId)
+    if (!record) return { ok: false, error: `未找到修改记录（${cleanId}）` }
+    if (record.reverted) return { ok: false, error: '本次修改已经撤回过，无需重复撤回' }
+    if (!record.backupPath || !existsSync(record.backupPath)) {
+      return { ok: false, error: '备份文件已不存在，无法撤回' }
+    }
+
+    const editorLock = checkEditorTableLock(this.dshHome, record.filePath)
+    if (editorLock?.isDirty && !options.forceOverwriteEditorDirty) {
+      return {
+        ok: false,
+        conflict: 'EDITOR_DIRTY',
+        error: `表格「${record.fileName}」在编辑器中存在未保存修改，请先保存或关闭后再撤回（防止冲掉当前编辑）。`,
+      }
+    }
+
+    const extLock = checkExternalFileLock(record.filePath)
+    if (extLock.locked) {
+      return {
+        ok: false,
+        conflict: 'EXTERNAL_LOCK',
+        error: extLock.reason || '目标表格正被外部程序占用，无法撤回。',
+      }
+    }
+
+    const ext = extname(record.filePath).toLowerCase()
+    const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
+    try {
+      copyFileSync(record.backupPath, tmpRestore)
+      renameSync(tmpRestore, record.filePath)
+    } catch (err) {
+      if (existsSync(tmpRestore)) {
+        try {
+          unlinkSync(tmpRestore)
+        } catch {
+          // ignore
+        }
+      }
+      return { ok: false, error: `撤回恢复失败：${err instanceof Error ? err.message : String(err)}` }
+    }
+
+    const st = statSync(record.filePath)
+    this.indexEngine.recordObservedBaseline(record.filePath, st.mtimeMs)
+    if (options.excelFolder) {
+      await this.indexEngine.ensureSynced(options.excelFolder, options.ignoredKeywords ?? []).catch(() => {})
+    }
+
+    record.reverted = true
+    record.revertedAt = new Date().toISOString()
+    this.writeHistory(history)
+
+    return {
+      ok: true,
+      editId: record.editId,
+      filePath: record.filePath,
+      fileName: record.fileName,
+      sheet: record.sheet,
+      restoredMtimeMs: st.mtimeMs,
+    }
+  }
+}

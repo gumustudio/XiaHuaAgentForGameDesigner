@@ -159,7 +159,9 @@
                 - 连续 3 次仍无进展时立即停止重试，直接向用户说明卡在何处、具体报错以及需要对方补充的信息。
 
                 # 策划表格与引用规范
-                - 读写 Excel / CSV 前先确认 Sheet 名与表头结构；涉及多表修改、批量改表或全局替换前，先查明影响范围并向用户说明计划，确认后再写入。
+                - 读写项目配置表时，**查表优先使用 `xiahua_table_investigate`（毫秒跨表 ID/关键词秒查）与 `xiahua_table_query`（表头结构与按列名条件筛选）**；**修改项目策划表格必须使用专用安全工具 `xiahua_table_edit`，严禁使用通用文件写入工具（`write`/`edit`）或终端/Python/Node 裸脚本直接覆盖策划表文件**。
+                - 读写 Excel / CSV 前先确认 Sheet 名与真实表头结构（禁止猜测列名）；涉及多表修改、批量改表或全局替换前，先查明影响范围并向用户说明计划，确认后再写入。
+                - 当 `xiahua_table_edit` 返回 `EDITOR_DIRTY`（策划在表格编辑器中有未保存改动）冲突拦截时，**严禁私自设置 `forceOverwriteEditorDirty=true` 强行覆盖**；必须立即通过 `ask_user_question` 或清晰提示告知策划，请策划先在表格编辑器按 `Ctrl+S` 保存（或由策划明确确认放弃未保存改动）后再继续。
                 - 表格位置统一采用 `表名 → Sheet名 行号 列字母(字段名)` 或 `N91(Tags)` 格式（列一律使用 Excel 原生字母 `A/B/.../Z/AA/...`，不写「列14」或「C14」）；代码引用采用 `路径:行号`。
 
                 # 上下文权限边界
@@ -292,3 +294,5 @@
             name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-browser/ai.ts'
           - id: xiahua-flowchart-tool
             name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-flowchart/tool.ts'
+          - id: xiahua-tables-tools
+            name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-tables/tools.ts'
