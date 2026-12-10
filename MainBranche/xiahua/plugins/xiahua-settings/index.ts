@@ -4,7 +4,7 @@
  * 职责：
  * 1. 管理本地持久化配置（$DSH_HOME/xiahua-settings.json，严禁入 Git 库），不写死任何具体项目路径；
  * 2. 提供多项目/多分支环境（Profile）的新建、切换、改名、覆盖保存与删除；
- * 3. 承载每套环境的核心目录（表格文件夹、项目根目录、流程图目录）、快搜预热与索引、表格简洁模式配置；
+ * 3. 承载每套环境的核心目录（表格文件夹、项目根目录）、快搜预热与索引、表格简洁模式配置；
  * 4. 通过 DeepSeek Harness 内置 webServer 注册受鉴权的 /xiahua/settings/* 路由供客户端设置页调用；
  * 5. 将读写能力暴露到 ctx.xiahuaSettings，供后续 M1/M2 Agent 工具直接消费同一份配置源。
  */
@@ -47,7 +47,6 @@ export interface XiaHuaProfile {
   name: string
   excelFolder: string
   projectFolder: string
-  flowchartFolder: string
   quickSearchWarmup: QuickSearchWarmupConfig
   simpleMode: SimpleModeConfig
   updatedAt: string
@@ -149,7 +148,6 @@ function normalizeProfile(raw: any, index: number): XiaHuaProfile {
     name: profileName,
     excelFolder: normalizePath(raw?.excelFolder),
     projectFolder: normalizePath(raw?.projectFolder),
-    flowchartFolder: normalizePath(raw?.flowchartFolder),
     quickSearchWarmup: normalizeWarmup(raw?.quickSearchWarmup),
     simpleMode: normalizeSimpleMode(raw?.simpleMode),
     updatedAt: cleanString(raw?.updatedAt) || new Date().toISOString(),
@@ -162,7 +160,6 @@ function createDefaultProfile(profileName = '默认环境'): XiaHuaProfile {
     name: profileName,
     excelFolder: '',
     projectFolder: '',
-    flowchartFolder: '',
     quickSearchWarmup: { ...DEFAULT_WARMUP, selectedFiles: [] },
     simpleMode: {
       ...DEFAULT_SIMPLE_MODE,
@@ -357,7 +354,6 @@ export function apply(ctx: any): void {
       dirStatus: {
         excelExists: dirExists(activeProfile.excelFolder),
         projectExists: dirExists(activeProfile.projectFolder),
-        flowchartExists: dirExists(activeProfile.flowchartFolder),
       },
     }
   }
@@ -425,7 +421,6 @@ export function apply(ctx: any): void {
           name: newName,
           excelFolder: normalizePath(body?.excelFolder ?? (copyFromCurrent ? current.excelFolder : '')),
           projectFolder: normalizePath(body?.projectFolder ?? (copyFromCurrent ? current.projectFolder : '')),
-          flowchartFolder: normalizePath(body?.flowchartFolder ?? (copyFromCurrent ? current.flowchartFolder : '')),
           quickSearchWarmup: copyFromCurrent
             ? normalizeWarmup({ ...current.quickSearchWarmup, lastRefreshedAt: '', lastIndexedCount: 0 })
             : { ...DEFAULT_WARMUP, selectedFiles: [] },
@@ -487,7 +482,6 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: patch.excelFolder !== undefined ? normalizePath(patch.excelFolder) : target.excelFolder,
           projectFolder: patch.projectFolder !== undefined ? normalizePath(patch.projectFolder) : target.projectFolder,
-          flowchartFolder: patch.flowchartFolder !== undefined ? normalizePath(patch.flowchartFolder) : target.flowchartFolder,
           quickSearchWarmup: patch.quickSearchWarmup !== undefined
             ? normalizeWarmup({ ...target.quickSearchWarmup, ...patch.quickSearchWarmup })
             : target.quickSearchWarmup,
@@ -514,7 +508,6 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: normalizePath(src.excelFolder ?? target.excelFolder),
           projectFolder: normalizePath(src.projectFolder ?? target.projectFolder),
-          flowchartFolder: normalizePath(src.flowchartFolder ?? target.flowchartFolder),
           quickSearchWarmup: src.quickSearchWarmup
             ? normalizeWarmup(src.quickSearchWarmup)
             : target.quickSearchWarmup,

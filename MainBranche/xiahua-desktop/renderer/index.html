@@ -56,7 +56,7 @@
         </div>
 
         <div class="mode-group">
-          <button id="mode-flow" class="icon-btn mode-btn" data-mode="flow" type="button" title="流程图画布（占位）">
+          <button id="btn-sidebar-flowchart" class="icon-btn" type="button" title="展开/收起右侧「流程图」画布（支持与对话分屏协同）">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="2.2" width="4" height="3.2" rx="0.8" />
               <rect x="2.2" y="10.4" width="4" height="3.2" rx="0.8" />
@@ -65,7 +65,7 @@
             </svg>
           </button>
 
-          <button id="mode-browser" class="icon-btn mode-btn" data-mode="browser" type="button" title="内置浏览器（占位）">
+          <button id="btn-sidebar-browser" class="icon-btn" type="button" title="展开/收起右侧「内置浏览器」标签页">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="8" cy="8" r="5.8" />
               <ellipse cx="8" cy="8" rx="2.6" ry="5.8" />
@@ -112,19 +112,6 @@
 
         <!-- 独立表格编辑器页面（Univer 官方开源 Preset，与 DSH 完全独立；切回对话时保持挂载不丢状态） -->
         <section id="tables-layer" class="tables-layer is-inactive" aria-label="独立表格工作台"></section>
-
-        <!-- 非对话视图占位覆盖层（仅流程图 / 浏览器占位；切换时不卸载 webview） -->
-        <section id="placeholder-layer" class="placeholder-layer hidden">
-          <div class="placeholder-card">
-            <div id="placeholder-badge" class="placeholder-badge">结构占位</div>
-            <h2 id="placeholder-title" class="placeholder-title">模块待迁移</h2>
-            <p id="placeholder-desc" class="placeholder-desc"></p>
-            <div id="placeholder-items" class="placeholder-items"></div>
-            <div class="placeholder-actions">
-              <button id="btn-back-to-chat" class="primary-btn" type="button">返回 DeepSeek Harness 工作台</button>
-            </div>
-          </div>
-        </section>
       </main>
     </div>
   </div>
@@ -139,7 +126,7 @@
       <div class="meta-row"><span>默认模型</span><strong id="pop-model">zai-coding-cn / glm-5.3-flash</strong></div>
       <div class="meta-row"><span>本地端口</span><strong id="pop-port">-</strong></div>
       <div class="meta-row"><span>启动模式</span><strong id="pop-boot-mode">-</strong></div>
-      <div class="meta-row"><span>已载入插件</span><strong>xiahua-brand · xiahua-settings · xiahua-skill-manager · xiahua-tables · xiahua-bootstrap</strong></div>
+      <div class="meta-row"><span>已载入插件</span><strong>xiahua-brand · xiahua-settings · xiahua-skill-manager · xiahua-tables · xiahua-browser · xiahua-flowchart · xiahua-bootstrap</strong></div>
     </div>
     <div class="popover-actions">
       <button id="btn-reload-webview" class="ghost-btn" type="button">刷新界面</button>

@@ -1,0 +1,22 @@
+{
+  "name": "xiahua-browser",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 双端浏览器能力插件（界面侧桥接 DSH 原生右侧浏览器 + AI 侧自动探测本机 Chrome/Edge 并挂载 DSH 内置 Playwright MCP 工具）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./ai": "./ai.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-sidebar-browser"
+      ]
+    }
+  }
+}

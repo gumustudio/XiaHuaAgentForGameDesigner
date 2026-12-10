@@ -4,7 +4,7 @@
  * 职责：
  * 1. 通过 DeepSeek Harness 原生 `ctx.systemPrompt.context()` 注册运行时环境快照；
  * 2. 每次组装模型请求时实时读取 Host 层 `ctx.xiahuaSettings` 的当前活跃 Profile，
- *    将项目环境名、核心目录（表格/项目根/流程图）、使用者名称与表格偏好动态送入首轮及后续上下文；
+ *    将项目环境名、核心目录（表格/项目根）、使用者名称与表格偏好动态送入首轮及后续上下文；
  * 3. 在用户于「设置 -> 游戏项目 / 策划表格」切换环境或保存路径后，下一轮对话自动生效，无需重启；
  * 4. 不硬编码任何具体项目路径；若 `xiahua-settings` 未挂载则优雅降级不阻断启动（满足热插拔要求）。
  */
@@ -17,7 +17,6 @@ interface ActiveProfileLike {
   name?: string
   excelFolder?: string
   projectFolder?: string
-  flowchartFolder?: string
   quickSearchWarmup?: {
     enabled?: boolean
     selectedFiles?: string[]
@@ -49,7 +48,6 @@ function buildProjectContext(ctx: any): string {
   const profileName = cleanText(profile.name) || '默认环境'
   const excelFolder = cleanText(profile.excelFolder)
   const projectFolder = cleanText(profile.projectFolder)
-  const flowchartFolder = cleanText(profile.flowchartFolder)
   const userName = cleanText(profile.simpleMode?.userName)
   const ignoredKeywords = Array.isArray(profile.simpleMode?.ignoredSheetKeywords)
     ? profile.simpleMode.ignoredSheetKeywords.map(cleanText).filter(Boolean)
@@ -78,10 +76,6 @@ function buildProjectContext(ctx: any): string {
     lines.push(`- 项目根目录：${projectFolder}`)
   }
 
-  if (flowchartFolder) {
-    lines.push(`- 流程图目录：${flowchartFolder}`)
-  }
-
   if (selectedTables.length > 0) {
     const preview = selectedTables.slice(0, 20).join('、')
     const suffix = selectedTables.length > 20 ? ` 等共 ${selectedTables.length} 张表` : ''
@@ -92,7 +86,7 @@ function buildProjectContext(ctx: any): string {
     lines.push(`- 读表默认忽略的 Sheet 关键词：${ignoredKeywords.join('、')}`)
   }
 
-  lines.push('- 使用约定：涉及配表查询、项目资源或流程图查找时，优先基于上述已绑定目录定位，不要凭猜测编造路径。')
+  lines.push('- 使用约定：涉及配表查询或项目资源查找时，优先基于上述已绑定目录定位，不要凭猜测编造路径；涉及流程图/状态机设计时，使用 `xiahua_flowchart` 工具读写工作区 `flowcharts/` 目录下的 `.flow.json` 文件；如需给策划直接展示网页，调用 `xiahua_open_browser` 在右侧内置浏览器中打开，如需后台自动浏览、点击或截图分析动态网页，使用 `mcp__playwright-mcp__*` 浏览器工具。')
 
   return lines.join('\n')
 }

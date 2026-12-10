@@ -14,8 +14,10 @@
   - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
   - `xiahua/plugins/xiahua-settings/`：原生设置双端插件（在 DeepSeek Harness 设置面板内注册「游戏项目」与「策划表格」两个页签，管理多项目 Profile、核心目录、快搜预热与表格简洁模式，全部持久化在本地 `.dsh-home/xiahua-settings.json`，不入 Git 库）
   - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管内置 `xiahua/skills/` 与用户 `.dsh-home/xiahua-skills/` 双层目录、独立状态持久化、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
+  - `xiahua/plugins/xiahua-browser/`：双端原生浏览器插件（界面侧启用并桥接 DSH 原生 `ui-sidebar-browser` 右侧浏览器与顶栏 `🌐` 按钮；AI 侧自动探测本机 Chrome / Edge 挂载 DSH 内置 Playwright MCP 浏览器工具并在缺失 Chromium 时安全降级，同时提供 `xiahua_open_browser` 工具将网页实时弹到右侧栏）
+  - `xiahua/plugins/xiahua-flowchart/`：通用策划流程图与状态机设计插件（基于 `@xyflow/react` + `@dagrejs/dagre`，原生注册为 DSH 右侧边栏一等标签页「流程图」并联动顶栏按钮；支持 `.flow.json`、5 类通用策划节点、自动排版、Mermaid/PNG 导出与 AI `xiahua_flowchart` 工具自动生成和实时刷新）
   - `xiahua/plugins/xiahua-tables/`：独立策划表格面板双端插件（后端实时读取「设置 → 游戏项目」当前活跃环境的 `excelFolder` 递归扫描全部表格并提供受鉴权 `/xiahua/tables/*` 接口；前端与 DSH 原生右侧边栏完全解耦，在右上角操作条提供独立开关按钮与右侧独立可拖拽停靠面板，双击表格直达独立表格编辑器，切换项目环境自动刷新）
-  - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格」独立切页保活不丢状态，顶栏「当前配置」直达 DSH「游戏项目」设置页；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`，支持 `.xlsx/.xlsm/.csv/.tsv` 编辑与备份写回、磁盘变更感知、「最近打开」持久化及「只看自己」视图筛选）
+  - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口已全部实装，彻底移除旧占位层；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
   - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面
 

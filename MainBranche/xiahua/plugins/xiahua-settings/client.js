@@ -3,7 +3,7 @@
  * 虾滑 V2 原生设置插件 — DeepSeek Harness 客户端模块（./client）。
  *
  * 在 DeepSeek Harness 原生设置面板（settings.section）中注册两个一等页签：
- * 1. 「游戏项目」（order: 2）：项目环境（Profile）管理 + 项目核心目录（表格文件夹 / 项目根目录 / 流程图目录）
+ * 1. 「游戏项目」（order: 2）：项目环境（Profile）管理 + 项目核心目录（表格文件夹 / 项目根目录）
  * 2. 「策划表格」（order: 3）：快搜预热与索引（核心表勾选 / 开关 / 手动刷新）+ 表格简洁模式
  */
 window.__ModuleLoader__.load({
@@ -229,7 +229,6 @@ window.__ModuleLoader__.load({
 
         const [excelFolder, setExcelFolder] = useState('')
         const [projectFolder, setProjectFolder] = useState('')
-        const [flowchartFolder, setFlowchartFolder] = useState('')
         const [busy, setBusy] = useState(false)
         const [pickingField, setPickingField] = useState('')
         const [feedback, setFeedback] = useState({ kind: '', text: '' })
@@ -244,7 +243,6 @@ window.__ModuleLoader__.load({
           if (!profile) return
           setExcelFolder(profile.excelFolder || '')
           setProjectFolder(profile.projectFolder || '')
-          setFlowchartFolder(profile.flowchartFolder || '')
         }, [profile?.id, profile?.updatedAt])
 
         const notify = useCallback((kind, text) => {
@@ -255,7 +253,6 @@ window.__ModuleLoader__.load({
           profile && (
             excelFolder.trim() !== (profile.excelFolder || '')
             || projectFolder.trim() !== (profile.projectFolder || '')
-            || flowchartFolder.trim() !== (profile.flowchartFolder || '')
           ),
         )
 
@@ -321,7 +318,6 @@ window.__ModuleLoader__.load({
               source: {
                 excelFolder: excelFolder.trim(),
                 projectFolder: projectFolder.trim(),
-                flowchartFolder: flowchartFolder.trim(),
                 quickSearchWarmup: profile?.quickSearchWarmup,
                 simpleMode: profile?.simpleMode,
               },
@@ -359,7 +355,6 @@ window.__ModuleLoader__.load({
               patch: {
                 excelFolder: excelFolder.trim(),
                 projectFolder: projectFolder.trim(),
-                flowchartFolder: flowchartFolder.trim(),
               },
             })
             void store.scanTables(excelFolder.trim())
@@ -378,7 +373,6 @@ window.__ModuleLoader__.load({
             if (res && !res.canceled && res.path) {
               if (field === 'excel') setExcelFolder(res.path)
               if (field === 'project') setProjectFolder(res.path)
-              if (field === 'flowchart') setFlowchartFolder(res.path)
             } else if (res?.error) {
               notify('err', res.error)
             }
@@ -661,35 +655,6 @@ window.__ModuleLoader__.load({
               ),
             ),
 
-            // 流程图目录（可选）
-            h(
-              'div',
-              { className: 'xhs-field' },
-              h(
-                'div',
-                { className: 'xhs-field-label-row' },
-                h('label', { className: 'xhs-field-label' }, '流程图目录', h('span', { className: 'xhs-opt-tag' }, '可选')),
-                renderDirBadge(flowchartFolder, snap.dirStatus?.flowchartExists),
-              ),
-              h(
-                'div',
-                { className: 'xhs-path-row' },
-                h('input', {
-                  type: 'text',
-                  className: 'xhs-input',
-                  placeholder: '例如：D:\\Projects\\MyGame\\Design\\Flowcharts',
-                  value: flowchartFolder,
-                  onChange: (e) => setFlowchartFolder(e.target.value),
-                }),
-                h('button', {
-                  type: 'button',
-                  className: 'xhs-btn',
-                  disabled: Boolean(pickingField),
-                  onClick: () => handlePickDir('flowchart', '选择流程图目录（可选）', flowchartFolder),
-                }, pickingField === 'flowchart' ? '选择中...' : '浏览...'),
-              ),
-            ),
-
             h(
               'div',
               { className: 'xhs-card-footer' },
@@ -704,7 +669,6 @@ window.__ModuleLoader__.load({
                     onClick: () => {
                       setExcelFolder(profile.excelFolder || '')
                       setProjectFolder(profile.projectFolder || '')
-                      setFlowchartFolder(profile.flowchartFolder || '')
                     },
                   }, '还原')
                   : null,
@@ -1318,7 +1282,6 @@ window.__ModuleLoader__.load({
               name: p.name,
               excelFolder: p.excelFolder,
               projectFolder: p.projectFolder,
-              flowchartFolder: p.flowchartFolder,
             }
           },
           openSettingsTab(sectionId = SECTION_PROJECT_ID) {

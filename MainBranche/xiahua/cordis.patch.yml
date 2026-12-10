@@ -55,7 +55,11 @@
   config:
     credentialOnboarding: false
 
-# 全局最小去噪（仅移除两类纯噪音，保留右侧文件树、表格树、终端、Office 套件与自动化任务等全部能力）
+# 全局最小去噪（仅移除两类纯噪音，保留右侧文件树、表格树、终端、Office 套件、浏览器与自动化任务等全部能力）
+# 启用 DSH 原生右侧内置浏览器标签页（给策划使用，与顶栏 🌐 按钮及 xiahua_open_browser 联动）
+- id: ui-sidebar-browser
+  disabled: false
+
 # ① 关闭 DeepSeek Harness 源码开发指引上下文
 - id: harness-dev-context
   disabled: true
@@ -103,6 +107,14 @@
     # 虾滑 V2 原生技能管理插件（双层技能目录、状态持久化、安全校验/ZIP 导入、热刷新，原生融入左侧边栏）
     - id: xiahua-skill-manager
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-skill-manager/index.ts'
+
+    # 虾滑 V2 双端浏览器插件（右侧原生浏览器桥接 + SSE 实时联动）
+    - id: xiahua-browser
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-browser/index.ts'
+
+    # 虾滑 V2 通用流程图设计插件（.flow.json 读写 + @xyflow/react 右侧画布 + SSE 实时刷新）
+    - id: xiahua-flowchart
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-flowchart/index.ts'
 
     # 虾滑 V2 默认游戏策划预设（保留原生 standard/ptc/minimal/cordis 四个模式不变）
     - id: preset-xiahua-designer
@@ -264,3 +276,7 @@
           - id: tool-plugin-manager
             name: '@deepseek-ai/dsh-plugin-manager/tools'
             disabled: !!js "!ctx.get('profileContext')"
+          - id: xiahua-browser-ai
+            name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-browser/ai.ts'
+          - id: xiahua-flowchart-tool
+            name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-flowchart/tool.ts'

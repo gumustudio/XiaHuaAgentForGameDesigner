@@ -9,6 +9,8 @@
     headerTableSearch: document.getElementById('header-table-search'),
     headerSearchDropdown: document.getElementById('header-search-dropdown'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
+    btnSidebarFlowchart: document.getElementById('btn-sidebar-flowchart'),
+    btnSidebarBrowser: document.getElementById('btn-sidebar-browser'),
     btnDshStatus: document.getElementById('btn-dsh-status'),
     statusText: document.getElementById('status-text'),
 
@@ -22,14 +24,6 @@
     dshOverlayActions: document.getElementById('dsh-overlay-actions'),
     btnRetryDsh: document.getElementById('btn-retry-dsh'),
     tablesLayer: document.getElementById('tables-layer'),
-
-    // Placeholder layer
-    placeholderLayer: document.getElementById('placeholder-layer'),
-    placeholderBadge: document.getElementById('placeholder-badge'),
-    placeholderTitle: document.getElementById('placeholder-title'),
-    placeholderDesc: document.getElementById('placeholder-desc'),
-    placeholderItems: document.getElementById('placeholder-items'),
-    btnBackToChat: document.getElementById('btn-back-to-chat'),
 
     // Popover & Modal & Toast
     dshPopover: document.getElementById('dsh-popover'),
@@ -62,6 +56,7 @@
     smokeOpenTables: false,
     smokeTablesMode: '',
     smokeTablesEditor: '',
+    smokeFlowBrowser: '',
     smokeNewChat: false,
     smokeSettingsTab: '',
     smokeSkillsPanel: false,
@@ -74,27 +69,6 @@
   let tablesEditor = null;
   let tablesBundlePromise = null;
   let cachedProjectTables = null;
-
-  const PLACEHOLDER_VIEWS = {
-    flow: {
-      badge: 'M4 计划迁移',
-      title: '流程图画布（结构占位）',
-      desc: '保留虾滑顶部流程图模式入口，待核心对话与表格工具稳定后再作为 DeepSeek Harness 原生插件或工作区迁入。',
-      items: [
-        { name: '策划系统流程 / 状态机画布', tag: 'M4 规划', live: false },
-        { name: '从对话一键生成流程图节点', tag: 'M4 规划', live: false },
-      ],
-    },
-    browser: {
-      badge: 'M4 计划迁移',
-      title: '内置浏览器（结构占位）',
-      desc: 'DeepSeek Harness 右侧边栏已原生具备浏览器/文档预览能力，后续可按需接入策划文档与 Wiki 采集。',
-      items: [
-        { name: 'DeepSeek Harness 原生右侧边栏预览', tag: 'DSH 原生支持', live: true },
-        { name: '内网策划文档与网页内容一键送入上下文', tag: 'M4 规划', live: false },
-      ],
-    },
-  };
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -189,7 +163,6 @@
 
     if (mode === 'chat') {
       els.tablesLayer.classList.add('is-inactive');
-      els.placeholderLayer.classList.add('hidden');
       tablesEditor?.setVisible(false);
       try {
         els.dshWebview.focus();
@@ -200,8 +173,9 @@
     }
 
     if (mode === 'tables') {
-      els.placeholderLayer.classList.add('hidden');
       els.tablesLayer.classList.remove('is-inactive');
+      els.btnSidebarFlowchart?.classList.remove('active');
+      els.btnSidebarBrowser?.classList.remove('active');
       void ensureTablesEditorMounted()
         .then((editor) => {
           if (!editor) return;
@@ -213,26 +187,6 @@
         });
       return;
     }
-
-    els.tablesLayer.classList.add('is-inactive');
-    tablesEditor?.setVisible(false);
-    const cfg = PLACEHOLDER_VIEWS[mode];
-    if (!cfg) return;
-
-    els.placeholderBadge.textContent = cfg.badge;
-    els.placeholderTitle.textContent = cfg.title;
-    els.placeholderDesc.textContent = cfg.desc;
-    els.placeholderItems.innerHTML = cfg.items
-      .map(
-        (item) => `
-          <div class="placeholder-item">
-            <span>${escapeHtml(item.name)}</span>
-            <span class="placeholder-item-tag ${item.live ? 'is-live' : ''}">${escapeHtml(item.tag)}</span>
-          </div>
-        `
-      )
-      .join('');
-    els.placeholderLayer.classList.remove('hidden');
   }
 
   async function invokeDshTablesBridge(expr) {
@@ -247,7 +201,7 @@
     }
   }
 
-  // 自动同步 DSH 的深浅主题（联动 Univer darkMode）+ 活跃项目环境名
+  // 自动同步 DSH 的深浅主题（联动 Univer darkMode）+ 活跃项目环境名 + 右侧「流程图 / 浏览器」激活态
   async function syncStateFromDsh() {
     const res = await invokeDshTablesBridge(`(() => {
       const isDark = Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'));
@@ -255,18 +209,60 @@
       const activeProfile = settingsBridge && typeof settingsBridge.getActiveProfile === 'function'
         ? settingsBridge.getActiveProfile()
         : null;
-      return { ok: true, isDark, activeProfile };
+      const flowBridge = window.__XIAHUA_FLOWCHART_BRIDGE__;
+      const flowchart = flowBridge && typeof flowBridge.getState === 'function' ? flowBridge.getState() : null;
+      const browserBridge = window.__XIAHUA_BROWSER_BRIDGE__;
+      const browser = browserBridge && typeof browserBridge.getState === 'function' ? browserBridge.getState() : null;
+      return { ok: true, isDark, activeProfile, flowchart, browser };
     })()`);
     if (!res || !res.ok) return;
     const isDark = Boolean(res.isDark);
     document.body.toggleAttribute('data-ds-dark-theme', isDark);
     tablesEditor?.setDarkMode(isDark);
+    const isFlowActive = Boolean(currentMode === 'chat' && res.flowchart?.expanded && res.flowchart?.activeKind === 'xiahua-flowchart');
+    const isBrowserActive = Boolean(currentMode === 'chat' && res.browser?.expanded && res.browser?.activeKind === 'browser');
+    els.btnSidebarFlowchart?.classList.toggle('active', isFlowActive);
+    els.btnSidebarBrowser?.classList.toggle('active', isBrowserActive);
     if (els.configBtnLabel) {
       const profileName = res.activeProfile?.name;
       els.configBtnLabel.textContent = profileName ? `当前配置 · ${profileName}` : '当前配置';
       els.btnConfig.title = profileName
         ? `当前环境：${profileName}（点击打开「游戏项目」设置）`
         : '打开 DeepSeek Harness「游戏项目」设置页';
+    }
+  }
+
+  async function toggleDshFlowchart() {
+    if (currentMode !== 'chat') setMode('chat');
+    const res = await invokeDshTablesBridge(`(() => {
+      const b = window.__XIAHUA_FLOWCHART_BRIDGE__;
+      if (!b) return { ok: false, reason: 'bridge-missing' };
+      return b.toggleFlowchart();
+    })()`);
+    if (res?.ok) {
+      els.btnSidebarFlowchart?.classList.toggle('active', Boolean(res.expanded));
+      if (res.expanded) els.btnSidebarBrowser?.classList.remove('active');
+    } else if (res?.reason === 'no-session') {
+      showToast('请先在左侧选择或新建一个会话，再打开右侧「流程图」画布');
+    } else {
+      showToast('正在等待流程图插件就绪...');
+    }
+  }
+
+  async function toggleDshBrowser() {
+    if (currentMode !== 'chat') setMode('chat');
+    const res = await invokeDshTablesBridge(`(() => {
+      const b = window.__XIAHUA_BROWSER_BRIDGE__;
+      if (!b) return { ok: false, reason: 'bridge-missing' };
+      return b.toggleBrowser();
+    })()`);
+    if (res?.ok) {
+      els.btnSidebarBrowser?.classList.toggle('active', Boolean(res.expanded));
+      if (res.expanded) els.btnSidebarFlowchart?.classList.remove('active');
+    } else if (res?.reason === 'no-session') {
+      showToast('请先在左侧选择或新建一个会话，再打开右侧「内置浏览器」');
+    } else {
+      showToast('正在等待内置浏览器插件就绪...');
     }
   }
 
@@ -607,6 +603,143 @@
             }, 1200);
           });
         }, 1800);
+      } else if (appMeta.smokeFlowBrowser) {
+        // 实机端到端验收：右侧原生浏览器、通用流程图画布及 AI 实调 Playwright + xiahua_flowchart
+        const runFlowBrowserSmoke = async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const mode = String(appMeta.smokeFlowBrowser);
+          try {
+            // 等待桥接就绪
+            for (let i = 0; i < 35; i += 1) {
+              const ready = await invokeDshTablesBridge(`Boolean(window.__XIAHUA_FLOWCHART_BRIDGE__ && window.__XIAHUA_BROWSER_BRIDGE__)`);
+              if (ready === true) break;
+              await sleep(300);
+            }
+            if (mode === 'browser-ui') {
+              els.btnSidebarBrowser?.click();
+              await sleep(1200);
+              const openRes = await invokeDshTablesBridge(`window.__XIAHUA_BROWSER_BRIDGE__?.openBrowser('https://example.com')`);
+              await sleep(2200);
+              const state = await invokeDshTablesBridge(`(() => ({
+                browser: window.__XIAHUA_BROWSER_BRIDGE__?.getState(),
+                hasPlaceholderInOuter: false,
+                statusApi: null,
+              }))()`);
+              const apiStatus = await invokeDshTablesBridge(`fetch('/xiahua/browser/status', { credentials: 'same-origin' }).then(r => r.json())`);
+              console.log('[SMOKE_FLOW_BROWSER]', JSON.stringify({ mode, openRes, state, apiStatus, hasPlaceholder: Boolean(document.getElementById('placeholder-layer')) }));
+            } else if (mode === 'flowchart-ui') {
+              els.btnSidebarFlowchart?.click();
+              await sleep(1200);
+              // 若暂无流程图，通过接口创建一个示例并测试自动排版 + Mermaid 导出
+              const testRes = await invokeDshTablesBridge(`(async () => {
+                const st = window.__XIAHUA_FLOWCHART_BRIDGE__?.getState();
+                const cwd = st?.canvas?.cwd || '';
+                if (!cwd) return { ok: false, reason: 'no-cwd', st };
+                const created = await fetch('/xiahua/flowchart/save', {
+                  method: 'POST',
+                  credentials: 'same-origin',
+                  headers: { 'content-type': 'application/json' },
+                  body: JSON.stringify({
+                    cwd,
+                    file: 'smoke-boss-fsm.flow.json',
+                    autoLayout: true,
+                    doc: {
+                      title: 'Boss 三阶段状态机（手工/排版验证）',
+                      direction: 'TB',
+                      nodes: [
+                        { id: 'start', type: 'terminal', label: '进入Boss房', description: '触发开场演出' },
+                        { id: 'p1', type: 'state', label: '阶段一：常规巡逻', description: '普攻连段 + 扇形劈砍' },
+                        { id: 'chk1', type: 'condition', label: 'HP ≤ 70%？' },
+                        { id: 'p2', type: 'state', label: '阶段二：狂暴召唤', description: '召唤小怪 + 全屏AOE' },
+                        { id: 'chk2', type: 'condition', label: 'HP ≤ 30%？' },
+                        { id: 'p3', type: 'state', label: '阶段三：终焉形态', description: '机制强化 + 易伤窗口' },
+                        { id: 'end', type: 'terminal', label: 'Boss 击败', description: '掉落结算与剧情演出' },
+                      ],
+                      edges: [
+                        { source: 'start', target: 'p1', label: '开战' },
+                        { source: 'p1', target: 'chk1' },
+                        { source: 'chk1', target: 'p2', label: '是' },
+                        { source: 'p2', target: 'chk2' },
+                        { source: 'chk2', target: 'p3', label: '是' },
+                        { source: 'p3', target: 'end', label: 'HP = 0' },
+                      ],
+                    },
+                  }),
+                }).then(r => r.json());
+                return { ok: true, createdFile: created.file, nodeCount: created.doc?.nodes?.length };
+              })()`);
+              await sleep(1600);
+              const finalState = await invokeDshTablesBridge(`(() => {
+                const rfNodes = document.querySelectorAll('.react-flow__node').length;
+                const rfEdges = document.querySelectorAll('.react-flow__edge').length;
+                const mermaidBtn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('复制 Mermaid'));
+                if (mermaidBtn) mermaidBtn.click();
+                return {
+                  bridge: window.__XIAHUA_FLOWCHART_BRIDGE__?.getState(),
+                  rfNodes,
+                  rfEdges,
+                  hasMermaidBtn: Boolean(mermaidBtn),
+                };
+              })()`);
+              console.log('[SMOKE_FLOW_BROWSER]', JSON.stringify({ mode, testRes, finalState }));
+            } else if (mode === 'ai-e2e') {
+              // 在「虾滑策划模式」新建会话，真实发消息让 GLM-5.3-Flash 调用 Playwright MCP 打开网页 + 调用 xiahua_flowchart 生成 Boss 三阶段状态机
+              await invokeDshTablesBridge(`(() => {
+                const btn = Array.from(document.querySelectorAll('button')).find(b => (b.textContent || '').includes('新会话'));
+                if (btn) btn.click();
+              })()`);
+              await sleep(1500);
+
+              const sendPrompt = async (text) => {
+                const sent = await invokeDshTablesBridge(`(async () => {
+                  const ed = document.querySelector('[contenteditable="true"]');
+                  if (!ed) return false;
+                  ed.focus();
+                  document.execCommand('insertText', false, ${JSON.stringify(text)});
+                  await new Promise(r => setTimeout(r, 250));
+                  ed.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }));
+                  await new Promise(r => setTimeout(r, 200));
+                  const sendBtn = document.querySelector('button[aria-label*="发送"], button[aria-label*="Send"]');
+                  if (sendBtn && !sendBtn.disabled) sendBtn.click();
+                  return true;
+                })()`);
+                return sent;
+              };
+
+              const promptText = '请依次完成两件事：1）调用浏览器工具（mcp__playwright-mcp__browser_navigate）打开 https://example.com 并告诉我页面标题；2）调用 xiahua_flowchart 工具的 save 动作，生成一张名为 boss-3phase-ai 的「Boss 三阶段状态机」流程图（包含开始、三阶段 state、血量条件分支 condition、击败结束节点，autoLayout 为 true）。完成后简短回复结果。';
+              const sentOk = await sendPrompt(promptText);
+
+              // 等待 AI 完成两项工具调用与回复（最多 55 秒）
+              let snapshot = null;
+              for (let i = 0; i < 55; i += 1) {
+                await sleep(1000);
+                snapshot = await invokeDshTablesBridge(`(() => {
+                  const text = (document.body?.innerText || '');
+                  const flowState = window.__XIAHUA_FLOWCHART_BRIDGE__?.getState();
+                  const rfNodes = document.querySelectorAll('.react-flow__node').length;
+                  const rfEdges = document.querySelectorAll('.react-flow__edge').length;
+                  const hasExampleDomain = /Example Domain/i.test(text);
+                  const hasBossFlow = Boolean(flowState?.canvas?.activeFile && flowState.canvas.activeFile.includes('boss-3phase-ai') && rfNodes >= 5);
+                  const isRunning = /停止|Stop|正在思考|运行中/i.test(text.slice(-300));
+                  return { hasExampleDomain, hasBossFlow, rfNodes, rfEdges, flowState, isRunning, tailText: text.slice(-900) };
+                })()`);
+                if (snapshot?.hasExampleDomain && snapshot?.hasBossFlow && !snapshot?.isRunning) {
+                  await sleep(1200);
+                  break;
+                }
+              }
+              console.log('[SMOKE_AI_E2E]', JSON.stringify({ mode, sentOk, snapshot }));
+            }
+          } catch (err) {
+            console.log('[SMOKE_FLOW_BROWSER_ERR]', err instanceof Error ? err.message : String(err));
+          } finally {
+            if (!webviewNotifiedReady) {
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          }
+        };
+        setTimeout(() => { void runFlowBrowserSmoke(); }, 1000);
       } else if (appMeta.smokeTablesEditor) {
         // 实机端到端验收：独立 Univer 表格工作台（双击打开 / 多表标签 / 写回 / 只看自己 / 暗黑联动 / 切页保活）
         const runTablesEditorSmoke = async () => {
@@ -844,7 +977,13 @@
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
-  els.btnBackToChat.addEventListener('click', () => setMode('chat'));
+  els.btnSidebarFlowchart?.addEventListener('click', () => {
+    void toggleDshFlowchart();
+  });
+
+  els.btnSidebarBrowser?.addEventListener('click', () => {
+    void toggleDshBrowser();
+  });
 
   els.headerTableSearch.addEventListener('focus', () => {
     if (currentMode === 'tables') {

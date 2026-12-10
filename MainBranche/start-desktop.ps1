@@ -43,6 +43,20 @@ if (-not (Test-Path $BundleJs)) {
   }
 }
 
+$FlowchartDir = Join-Path $MainRoot 'xiahua\plugins\xiahua-flowchart'
+if ((Test-Path $FlowchartDir) -and (-not (Test-Path (Join-Path $FlowchartDir 'node_modules')))) {
+  Write-Host '[XiaHua V2 Desktop] 正在安装通用流程图插件依赖...'
+  Push-Location $FlowchartDir
+  try {
+    & npm.cmd install
+    if ($LASTEXITCODE -ne 0) {
+      throw "xiahua-flowchart npm install 失败，退出码: $LASTEXITCODE"
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
 $argsList = @('.')
 if ($DshUrl) {
   $argsList += @('--dsh-url', $DshUrl)

@@ -20,7 +20,6 @@ function createSettingsReader(dshHome, onSettingsChange) {
         name: '默认环境',
         excelFolder: '',
         projectFolder: '',
-        flowchartFolder: '',
       },
       simpleMode: {
         userName: '',
@@ -45,7 +44,6 @@ function createSettingsReader(dshHome, onSettingsChange) {
           name: String(active?.name || '默认环境'),
           excelFolder: String(active?.excelFolder || '').trim(),
           projectFolder: String(active?.projectFolder || '').trim(),
-          flowchartFolder: String(active?.flowchartFolder || '').trim(),
         },
         simpleMode: {
           userName: String(sm.userName || '').trim(),
