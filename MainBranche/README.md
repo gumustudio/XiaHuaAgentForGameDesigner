@@ -12,20 +12,17 @@
 - `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（1:1 对齐 DSH 视觉与深浅主题；左右侧栏均不再重复建设，全幅以 DeepSeek Harness 为主，顶栏保留快捷配置/表格检索/模式联动）。
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。
 - `.dsh-home/`（本地 gitignored）：隔离存放虾滑 V2 自己的会话历史、设置与凭据状态，不污染全局用户目录。
-- `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（自动拉起并托管本地 `dsh web`）。
+- `.node-compile-cache/`（本地 gitignored）：Node 24 原生 V8 字节码编译缓存，用于加速冷启动。
+- `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（已跳过 PowerShell 壳直启 `electron.exe`，使用预编译 `apps/cli/lib/bin.js` + 并行抢跑启动 + 系统托盘常驻秒开）。
 - `start-web.bat` / `start-web.ps1`：一键启动独立 Web 调试界面。
 
 ## 快速启动
 
 ### 方式一：Electron 桌面端（推荐）
 
-双击 `start-desktop.bat`，或在终端执行：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\start-desktop.ps1
-```
-
-首次运行会自动在 `xiahua-desktop/` 安装 Electron，启动后自动托管本地 `dsh`（默认端口 `3081`，占用时自动分配空闲端口）并将主会话区接入 DeepSeek Harness，关闭窗口时自动回收子进程树。
+双击 `start-desktop.bat` 即可无黑框直启（首次缺失 Electron 时会自动安装）。
+- **冷启动加速**：自动使用预编译 `apps/cli/lib/bin.js` + Node V8 字节码缓存并与 Electron 初始化并行启动。
+- **托盘秒开**：点右上角关闭窗口默认最小化至 Windows 系统托盘（后台保活引擎），再次点击托盘或双击 `start-desktop.bat` 可零等待秒开；需要彻底关闭时，请右键系统托盘选择「彻底退出（关闭引擎）」，或在右上角状态浮窗点击「彻底退出」。
 
 ### 方式二：独立本地 Web 界面
 

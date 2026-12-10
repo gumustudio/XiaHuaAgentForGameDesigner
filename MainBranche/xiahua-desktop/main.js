@@ -1,26 +1,17 @@
-const { app, BrowserWindow, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } = require('electron');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
 
+const PROCESS_STARTED_AT = Date.now();
 const DESKTOP_ROOT = __dirname;
 const MAIN_ROOT = path.resolve(DESKTOP_ROOT, '..');
 const DSH_DIR = path.join(MAIN_ROOT, 'deepseek-harness');
 const DSH_HOME = path.join(MAIN_ROOT, '.dsh-home');
+const NODE_COMPILE_CACHE_DIR = path.join(MAIN_ROOT, '.node-compile-cache');
 const PATCH_FILE = path.join(MAIN_ROOT, 'xiahua', 'cordis.patch.yml');
 const ENV_FILE = path.join(MAIN_ROOT, '.env');
-
-let mainWindow = null;
-let dshChild = null;
-let isQuitting = false;
-let dshState = {
-  status: 'starting', // 'starting' | 'connected' | 'error'
-  url: '',
-  port: 0,
-  error: '',
-  logs: [],
-};
 
 function parseArgValue(flag) {
   const idx = process.argv.indexOf(flag);
@@ -32,6 +23,30 @@ const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
 const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
 const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
+
+// 单实例锁：再次双击启动脚本时直接秒唤托盘中的既有窗口，零等待不重拉 DSH
+if (!SMOKE_VERIFY_PATH) {
+  const gotLock = app.requestSingleInstanceLock();
+  if (!gotLock) {
+    app.quit();
+    process.exit(0);
+  }
+}
+
+let mainWindow = null;
+let tray = null;
+let dshChild = null;
+let isQuitting = false;
+let hasShownTrayHint = false;
+let dshState = {
+  status: 'starting', // 'starting' | 'connected' | 'error'
+  url: '',
+  port: 0,
+  error: '',
+  logs: [],
+  bootMode: 'prebuilt',
+  readyMs: 0,
+};
 
 function loadEnvFile(filePath) {
   const loaded = {};
@@ -110,6 +125,86 @@ function stopDshProcess() {
   }
 }
 
+function quitApplicationCompletely() {
+  isQuitting = true;
+  stopDshProcess();
+  if (tray) {
+    try {
+      tray.destroy();
+    } catch {
+      // ignore
+    }
+    tray = null;
+  }
+  app.quit();
+}
+
+function showMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) {
+    createWindow();
+    return;
+  }
+  if (mainWindow.isMinimized()) {
+    mainWindow.restore();
+  }
+  mainWindow.show();
+  mainWindow.focus();
+}
+
+function resolveTrayIcon() {
+  const candidates = [
+    path.join(DESKTOP_ROOT, 'assets', 'xiahua.ico'),
+    path.join(DESKTOP_ROOT, 'assets', 'icons', 'xiahua-32.png'),
+    path.join(DESKTOP_ROOT, 'assets', 'xiahua.png'),
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) {
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return nativeImage.createEmpty();
+}
+
+function createTray() {
+  if (SMOKE_VERIFY_PATH || tray) return;
+  tray = new Tray(resolveTrayIcon());
+  tray.setToolTip('虾滑 V2 · 游戏策划工作台');
+
+  const menu = Menu.buildFromTemplate([
+    {
+      label: '打开虾滑 V2',
+      click: () => showMainWindow(),
+    },
+    {
+      label: '重启本地 AI 引擎',
+      click: () => {
+        showMainWindow();
+        startManagedDsh();
+      },
+    },
+    { type: 'separator' },
+    {
+      label: '彻底退出（关闭引擎）',
+      click: () => quitApplicationCompletely(),
+    },
+  ]);
+
+  tray.setContextMenu(menu);
+  tray.on('click', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      createWindow();
+      return;
+    }
+    if (mainWindow.isVisible() && !mainWindow.isMinimized()) {
+      mainWindow.focus();
+    } else {
+      showMainWindow();
+    }
+  });
+  tray.on('double-click', () => showMainWindow());
+}
+
 async function startManagedDsh() {
   if (EXTERNAL_DSH_URL) {
     updateDshState({
@@ -117,12 +212,15 @@ async function startManagedDsh() {
       url: EXTERNAL_DSH_URL,
       port: Number(new URL(EXTERNAL_DSH_URL).port || 3080),
       error: '',
+      bootMode: 'external',
+      readyMs: Date.now() - PROCESS_STARTED_AT,
     });
     return;
   }
 
   stopDshProcess();
-  updateDshState({ status: 'starting', url: '', error: '' });
+  const bootStartedAt = Date.now();
+  updateDshState({ status: 'starting', url: '', error: '', readyMs: 0 });
 
   if (!fs.existsSync(DSH_DIR)) {
     updateDshState({ status: 'error', error: `未找到 deepseek-harness 目录: ${DSH_DIR}` });
@@ -130,6 +228,9 @@ async function startManagedDsh() {
   }
   if (!fs.existsSync(DSH_HOME)) {
     fs.mkdirSync(DSH_HOME, { recursive: true });
+  }
+  if (!fs.existsSync(NODE_COMPILE_CACHE_DIR)) {
+    fs.mkdirSync(NODE_COMPILE_CACHE_DIR, { recursive: true });
   }
 
   const fileEnv = loadEnvFile(ENV_FILE);
@@ -140,16 +241,24 @@ async function startManagedDsh() {
     ...process.env,
     ...fileEnv,
     DSH_HOME,
+    // 启用 Node 24 原生 V8 字节码编译缓存，二次及后续冷启动大幅提速
+    NODE_COMPILE_CACHE: NODE_COMPILE_CACHE_DIR,
   };
 
-  // Resolve system Node (not Electron binary) so dsh runs under the exact Node 24 runtime.
+  // 优先直接运行预编译产物 apps/cli/lib/bin.js（彻底跳过 tsx/esm 即时编译与 esbuild 进程开销）
+  const prebuiltEntry = path.join(DSH_DIR, 'apps', 'cli', 'lib', 'bin.js');
+  const usePrebuilt = fs.existsSync(prebuiltEntry);
+  const bootMode = usePrebuilt ? 'prebuilt' : 'tsx-dev';
+
   const nodeBin = process.platform === 'win32' ? 'node.exe' : 'node';
+  const entryArgs = usePrebuilt
+    ? ['apps/cli/lib/bin.js']
+    : ['--import', 'tsx/esm', 'apps/cli/src/bin.ts'];
+
   const args = [
     '--heapsnapshot-near-heap-limit=1',
     '--report-on-fatalerror',
-    '--import',
-    'tsx/esm',
-    'apps/cli/src/bin.ts',
+    ...entryArgs,
     'web',
     '--patch',
     PATCH_FILE,
@@ -158,7 +267,7 @@ async function startManagedDsh() {
     '--no-open',
   ];
 
-  pushDshLog(`[XiaHua Desktop] Starting dsh web on port ${port}...`);
+  pushDshLog(`[XiaHua Desktop] Starting engine (${bootMode}) on port ${port}...`);
   const child = spawn(nodeBin, args, {
     cwd: DSH_DIR,
     env,
@@ -176,11 +285,19 @@ async function startManagedDsh() {
       pushDshLog(line);
       const match = line.match(/dsh web:\s+(http:\/\/127\.0\.0\.1:\d+\/\?token=\S+|http:\/\/127\.0\.0\.1:\d+\/?)/i);
       if (match && match[1]) {
+        const readyMs = Date.now() - bootStartedAt;
+        const totalMs = Date.now() - PROCESS_STARTED_AT;
+        pushDshLog(`[XiaHua Desktop] Engine ready in ${readyMs} ms (wall ${totalMs} ms)`);
+        if (SMOKE_VERIFY_PATH) {
+          console.log(`[STARTUP_TIMING] mode=${bootMode} engineReadyMs=${readyMs} wallReadyMs=${totalMs}`);
+        }
         updateDshState({
           status: 'connected',
           url: match[1].trim(),
           port,
           error: '',
+          bootMode,
+          readyMs,
         });
       }
     }
@@ -192,7 +309,7 @@ async function startManagedDsh() {
   child.on('error', (err) => {
     pushDshLog(`[error] ${err.message}`);
     if (dshChild === child && !isQuitting) {
-      updateDshState({ status: 'error', error: `启动 dsh 失败: ${err.message}` });
+      updateDshState({ status: 'error', error: `启动本地引擎失败: ${err.message}` });
     }
   });
 
@@ -203,7 +320,7 @@ async function startManagedDsh() {
       if (!isQuitting && dshState.status !== 'error') {
         updateDshState({
           status: 'error',
-          error: `DSH 进程已退出 (code=${code ?? 'null'})`,
+          error: `本地引擎进程已退出 (code=${code ?? 'null'})`,
         });
       }
     }
@@ -244,10 +361,37 @@ function createWindow() {
     });
   }
 
+  // 点击关闭按钮时默认隐藏到系统托盘，保持引擎常驻以实现二次秒开；彻底退出由托盘菜单或状态栏触发
+  mainWindow.on('close', (event) => {
+    if (!isQuitting && !SMOKE_VERIFY_PATH) {
+      event.preventDefault();
+      mainWindow.hide();
+      if (tray && !hasShownTrayHint && process.platform === 'win32') {
+        hasShownTrayHint = true;
+        try {
+          tray.displayBalloon({
+            title: '虾滑 V2 已收起至系统托盘',
+            content: '本地 AI 引擎继续在后台保活，点击托盘图标可秒开；右键托盘可彻底退出。',
+            noSound: true,
+          });
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
 }
+
+// 抢跑启动：在 app.whenReady() 之前立即并行拉起本地 DSH，与 Chromium 初始化完全重叠
+startManagedDsh();
+
+app.on('second-instance', () => {
+  showMainWindow();
+});
 
 ipcMain.handle('xiahua:get-dsh-state', () => ({ ...dshState }));
 
@@ -256,9 +400,14 @@ ipcMain.handle('xiahua:restart-dsh', async () => {
   return { ...dshState };
 });
 
+ipcMain.handle('xiahua:quit-app', () => {
+  quitApplicationCompletely();
+  return true;
+});
+
 ipcMain.handle('xiahua:get-meta', () => ({
-  version: '2.0.0-m0.2',
-  milestone: 'M0.5 · DeepSeek Harness 原生融合（含右侧表格树插件）',
+  version: '2.0.0-m0.3',
+  milestone: 'M0.5 · DeepSeek Harness 原生融合（极速启动 + 托盘秒开）',
   mainRoot: MAIN_ROOT,
   dshHome: DSH_HOME,
   patchFile: PATCH_FILE,
@@ -280,7 +429,7 @@ let smokeCaptureScheduled = false;
 ipcMain.on('xiahua:webview-ready', async () => {
   if (!SMOKE_VERIFY_PATH || smokeCaptureScheduled || !mainWindow || mainWindow.isDestroyed()) return;
   smokeCaptureScheduled = true;
-  // Wait briefly for DSH React SPA hydration before capturing verification screenshot
+  console.log(`[STARTUP_TIMING] webviewLoadedWallMs=${Date.now() - PROCESS_STARTED_AT}`);
   setTimeout(async () => {
     try {
       const image = await mainWindow.webContents.capturePage();
@@ -295,15 +444,14 @@ ipcMain.on('xiahua:webview-ready', async () => {
       stopDshProcess();
       app.exit(process.exitCode || 0);
     }
-  }, 4500);
+  }, 3200);
 });
 
 app.whenReady().then(() => {
+  createTray();
   createWindow();
-  startManagedDsh();
 
   if (SMOKE_VERIFY_PATH) {
-    // Hard safety timeout so smoke verification never hangs
     setTimeout(() => {
       console.error('[SMOKE_VERIFY_TIMEOUT]', dshState);
       isQuitting = true;
@@ -319,9 +467,11 @@ app.on('before-quit', () => {
 });
 
 app.on('window-all-closed', () => {
-  isQuitting = true;
-  stopDshProcess();
-  if (process.platform !== 'darwin') {
-    app.quit();
+  if (isQuitting || SMOKE_VERIFY_PATH) {
+    isQuitting = true;
+    stopDshProcess();
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
   }
 });

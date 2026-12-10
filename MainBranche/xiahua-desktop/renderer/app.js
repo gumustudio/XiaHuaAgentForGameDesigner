@@ -35,10 +35,12 @@
     popStatusTag: document.getElementById('pop-status-tag'),
     popModel: document.getElementById('pop-model'),
     popPort: document.getElementById('pop-port'),
+    popBootMode: document.getElementById('pop-boot-mode'),
     popLogs: document.getElementById('pop-logs'),
     btnReloadWebview: document.getElementById('btn-reload-webview'),
     btnRestartDsh: document.getElementById('btn-restart-dsh'),
     btnOpenBrowser: document.getElementById('btn-open-browser'),
+    btnQuitApp: document.getElementById('btn-quit-app'),
     modalBackdrop: document.getElementById('modal-backdrop'),
     modalTitle: document.getElementById('modal-title'),
     modalBody: document.getElementById('modal-body'),
@@ -217,13 +219,17 @@
 
   function renderDshState(state) {
     currentDshState = state || currentDshState;
-    const { status, url, port, error, logs = [] } = currentDshState;
-    const recentLogs = logs.slice(-16).join('\n') || '等待 DeepSeek Harness 输出...';
+    const { status, url, port, error, logs = [], bootMode, readyMs } = currentDshState;
+    const recentLogs = logs.slice(-16).join('\n') || '等待本地引擎输出...';
 
     els.btnDshStatus.classList.remove('is-starting', 'is-connected', 'is-error');
     els.popStatusTag.classList.remove('is-connected', 'is-error');
 
     els.popPort.textContent = port ? `127.0.0.1:${port}` : '-';
+    if (els.popBootMode) {
+      const modeLabel = bootMode === 'prebuilt' ? '预编译 + V8 缓存' : bootMode === 'external' ? '外部实例' : '源码模式';
+      els.popBootMode.textContent = readyMs > 0 ? `${modeLabel}（${(readyMs / 1000).toFixed(1)}s）` : modeLabel;
+    }
     els.popLogs.textContent = recentLogs;
     els.dshOverlayLogs.textContent = recentLogs;
 
@@ -393,6 +399,10 @@
           <div class="modal-kv-val">v${escapeHtml(appMeta.version)}</div>
         </div>
         <div class="modal-kv">
+          <div class="modal-kv-label">后台托盘秒开</div>
+          <div class="modal-kv-val">关闭窗口默认收起至系统托盘保持引擎在线，再次点击图标或启动脚本即可秒开；右键托盘或右上角状态浮窗可「彻底退出」。</div>
+        </div>
+        <div class="modal-kv">
           <div class="modal-kv-label">模型与插件配置入口</div>
           <div class="modal-kv-val">MainBranche/.env 与 MainBranche/xiahua/cordis.patch.yml</div>
         </div>
@@ -464,8 +474,13 @@
     if (currentDshState.url && api?.openExternal) {
       api.openExternal(currentDshState.url);
     } else {
-      showToast('DSH 尚未就绪');
+      showToast('引擎尚未就绪');
     }
+  });
+
+  els.btnQuitApp?.addEventListener('click', () => {
+    els.dshPopover.classList.add('hidden');
+    api?.quitApp?.();
   });
 
   // Modal close

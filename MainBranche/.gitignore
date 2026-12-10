@@ -2,6 +2,7 @@
 .env
 .env.local
 .dsh-home/
+.node-compile-cache/
 
 # 临时日志
 *.log

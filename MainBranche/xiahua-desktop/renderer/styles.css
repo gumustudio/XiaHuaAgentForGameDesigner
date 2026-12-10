@@ -624,6 +624,15 @@ body {
   border-color: var(--dsw-alias-border-l3);
 }
 
+.ghost-btn-danger {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.ghost-btn-danger:hover {
+  background: var(--dsw-alias-state-error-tertiary);
+  border-color: transparent;
+}
+
 /* ===== 右上角 DSH 状态浮窗 ===== */
 .popover {
   position: fixed;
