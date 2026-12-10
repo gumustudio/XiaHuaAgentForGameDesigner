@@ -359,10 +359,32 @@
             if (btn) btn.click();
             return { clicked: Boolean(btn) };
           })()`).finally(() => {
-            if (!webviewNotifiedReady) {
-              webviewNotifiedReady = true;
-              api?.notifyWebviewReady();
-            }
+            setTimeout(() => {
+              invokeDshTablesBridge(`(() => {
+                const presetBtn = Array.from(document.querySelectorAll('button')).find((b) =>
+                  /虾滑策划模式|标准模式|Standard/i.test((b.textContent || '').trim()),
+                );
+                const beforeText = presetBtn ? (presetBtn.textContent || '').trim() : '';
+                if (presetBtn) presetBtn.click();
+                return { beforeText, foundPresetBtn: Boolean(presetBtn) };
+              })()`).then((res) => {
+                setTimeout(() => {
+                  invokeDshTablesBridge(`(() => {
+                    const items = Array.from(document.querySelectorAll('[role="menuitem"], [role="option"], [role="menuitemradio"]'))
+                      .map((el) => (el.textContent || '').trim())
+                      .filter(Boolean);
+                    return { items };
+                  })()`).then((menu) => {
+                    console.log('[SMOKE_NEW_CHAT_PRESETS]', JSON.stringify({ ...res, ...menu }));
+                  }).finally(() => {
+                    if (!webviewNotifiedReady) {
+                      webviewNotifiedReady = true;
+                      api?.notifyWebviewReady();
+                    }
+                  });
+                }, 450);
+              });
+            }, 1200);
           });
         }, 1800);
       } else if (appMeta.smokeOpenTables) {

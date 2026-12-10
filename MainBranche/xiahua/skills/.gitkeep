@@ -1,0 +1,2 @@
+# 虾滑 V2 专属技能目录（每项技能以 <skill-name>/SKILL.md 形式放入此目录）
+# 注意：请勿直接在此根目录放置非技能的 .md 文件，避免被 skill-filesystem 识别为扁平技能。

@@ -1,0 +1,109 @@
+/**
+ * 虾滑 V2 策划上下文注入插件（预设作用域内挂载）。
+ *
+ * 职责：
+ * 1. 通过 DeepSeek Harness 原生 `ctx.systemPrompt.context()` 注册运行时环境快照；
+ * 2. 每次组装模型请求时实时读取 Host 层 `ctx.xiahuaSettings` 的当前活跃 Profile，
+ *    将项目环境名、核心目录（表格/项目根/流程图）、使用者名称与表格偏好动态送入首轮及后续上下文；
+ * 3. 在用户于「设置 -> 游戏项目 / 策划表格」切换环境或保存路径后，下一轮对话自动生效，无需重启；
+ * 4. 不硬编码任何具体项目路径；若 `xiahua-settings` 未挂载则优雅降级不阻断启动（满足热插拔要求）。
+ */
+
+export const name = 'xiahua-designer-context'
+export const inject = ['systemPrompt']
+
+interface ActiveProfileLike {
+  id?: string
+  name?: string
+  excelFolder?: string
+  projectFolder?: string
+  flowchartFolder?: string
+  quickSearchWarmup?: {
+    enabled?: boolean
+    selectedFiles?: string[]
+  }
+  simpleMode?: {
+    userName?: string
+    ignoredSheetKeywords?: string[]
+  }
+}
+
+function cleanText(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function buildProjectContext(ctx: any): string {
+  const settingsSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaSettings') : ctx.xiahuaSettings
+  if (!settingsSvc || typeof settingsSvc.getActiveProfile !== 'function') {
+    return ''
+  }
+
+  let profile: ActiveProfileLike | null = null
+  try {
+    profile = settingsSvc.getActiveProfile()
+  } catch {
+    return ''
+  }
+  if (!profile) return ''
+
+  const profileName = cleanText(profile.name) || '默认环境'
+  const excelFolder = cleanText(profile.excelFolder)
+  const projectFolder = cleanText(profile.projectFolder)
+  const flowchartFolder = cleanText(profile.flowchartFolder)
+  const userName = cleanText(profile.simpleMode?.userName)
+  const ignoredKeywords = Array.isArray(profile.simpleMode?.ignoredSheetKeywords)
+    ? profile.simpleMode.ignoredSheetKeywords.map(cleanText).filter(Boolean)
+    : []
+  const warmupEnabled = profile.quickSearchWarmup?.enabled !== false
+  const selectedTables = warmupEnabled && Array.isArray(profile.quickSearchWarmup?.selectedFiles)
+    ? profile.quickSearchWarmup.selectedFiles.map(cleanText).filter(Boolean)
+    : []
+
+  const lines: string[] = [
+    '[虾滑当前游戏项目环境（来自「设置 → 游戏项目 / 策划表格」本地配置）]',
+    `- 当前项目环境：${profileName}`,
+  ]
+
+  if (userName) {
+    lines.push(`- 当前跟进策划（使用者名称）：${userName}`)
+  }
+
+  lines.push(
+    excelFolder
+      ? `- 策划表格文件夹（核心目录）：${excelFolder}`
+      : '- 策划表格文件夹（核心目录）：尚未配置（如需自动定位策划表，可提醒用户在「设置 → 游戏项目」绑定）',
+  )
+
+  if (projectFolder) {
+    lines.push(`- 项目根目录：${projectFolder}`)
+  }
+
+  if (flowchartFolder) {
+    lines.push(`- 流程图目录：${flowchartFolder}`)
+  }
+
+  if (selectedTables.length > 0) {
+    const preview = selectedTables.slice(0, 20).join('、')
+    const suffix = selectedTables.length > 20 ? ` 等共 ${selectedTables.length} 张表` : ''
+    lines.push(`- 核心关注表格（快搜预热清单）：${preview}${suffix}`)
+  }
+
+  if (ignoredKeywords.length > 0) {
+    lines.push(`- 读表默认忽略的 Sheet 关键词：${ignoredKeywords.join('、')}`)
+  }
+
+  lines.push('- 使用约定：涉及配表查询、项目资源或流程图查找时，优先基于上述已绑定目录定位，不要凭猜测编造路径。')
+
+  return lines.join('\n')
+}
+
+export function apply(ctx: any): void {
+  ctx.systemPrompt.context({
+    name: 'xiahua:project-context',
+    // 排在 WORKING_DIRECTORY(100) 之后、SANDBOX_POLICY(110) 之前
+    order: 105,
+    interpolate: false,
+    required: true,
+    text: () => buildProjectContext(ctx),
+  })
+}

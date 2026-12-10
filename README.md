@@ -7,9 +7,11 @@
 - [Doc/V2重构规划与阶段成果文档.md](Doc/V2重构规划与阶段成果文档.md)：重构路线图、阶段成果验收与资产迁移清单
 - `MainBranche/`：V2 代码主干
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
-  - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由与插件挂载）
+  - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设、全局最小去噪与插件挂载）
+  - `xiahua/skills/`：虾滑专属技能目录（供 `虾滑策划模式` 独立扫描，隔离个人全局编程技能并保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
+  - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
   - `xiahua/plugins/xiahua-settings/`：原生设置双端插件（在 DeepSeek Harness 设置面板内注册「游戏项目」与「策划表格」两个页签，管理多项目 Profile、核心目录、快搜预热与表格简洁模式，全部持久化在本地 `.dsh-home/xiahua-settings.json`，不入 Git 库）
   - `xiahua/plugins/xiahua-tables/`：原生 DSH 双端插件（将「表格文件」管理树直接融入 DeepSeek Harness 右侧边栏）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范，全幅承载 DSH；已移除外层设置入口，顶栏「当前配置」直达 DSH「游戏项目」设置页）
