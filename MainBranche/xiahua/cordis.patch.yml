@@ -51,6 +51,11 @@
   disabled: true
 - id: web-deepseek-api
   disabled: true
+# 默认网页搜索指向虾滑内置免费多引擎聚合搜索（零配置、零 API Key，fetch 保持原生 http）
+- id: web
+  config:
+    searchProvider: xiahua-free-search
+    fetchProvider: http
 - id: ui-settings-models
   config:
     credentialOnboarding: false
@@ -115,6 +120,10 @@
     # 虾滑 V2 通用流程图设计插件（.flow.json 读写 + @xyflow/react 右侧画布 + SSE 实时刷新）
     - id: xiahua-flowchart
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-flowchart/index.ts'
+
+    # 虾滑 V2 零配置免费多引擎聚合搜索插件（注册 xiahua-free-search 供内置 web_search 工具开箱使用）
+    - id: xiahua-web-search
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-web-search/index.ts'
 
     # 虾滑 V2 默认游戏策划预设（保留原生 standard/ptc/minimal/cordis 四个模式不变）
     - id: preset-xiahua-designer
