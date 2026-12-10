@@ -9,7 +9,8 @@
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由与插件挂载）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
-  - `xiahua-desktop/`：M0.5 Electron 桌面壳（对齐 DeepSeek Harness 视觉规范，直接复用 DSH 原生左侧会话/插件管理，右侧保留可折叠表格面板）
+  - `xiahua/plugins/xiahua-tables/`：M0.6 原生 DSH 双端插件（将「表格文件」管理树直接融入 DeepSeek Harness 右侧边栏）
+  - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范，全幅承载 DSH，顶栏一键联动右侧表格树）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
   - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面
 

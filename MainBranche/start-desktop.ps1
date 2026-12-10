@@ -1,6 +1,7 @@
 ﻿param(
   [string]$DshUrl = '',
-  [string]$SmokeVerify = ''
+  [string]$SmokeVerify = '',
+  [switch]$SmokeOpenTables
 )
 
 $ErrorActionPreference = 'Stop'
@@ -32,6 +33,9 @@ if ($DshUrl) {
 }
 if ($SmokeVerify) {
   $argsList += @('--smoke-verify', $SmokeVerify)
+}
+if ($SmokeOpenTables) {
+  $argsList += '--smoke-open-tables'
 }
 
 Write-Host '[XiaHua V2 Desktop] 正在启动虾滑 V2 桌面壳（内嵌 DeepSeek Harness）...'

@@ -6,6 +6,7 @@
     btnConfig: document.getElementById('btn-config'),
     btnSettings: document.getElementById('btn-settings'),
     btnHelp: document.getElementById('btn-help'),
+    btnToggleTables: document.getElementById('btn-toggle-tables'),
     headerTableSearch: document.getElementById('header-table-search'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
     btnDshStatus: document.getElementById('btn-dsh-status'),
@@ -29,15 +30,6 @@
     placeholderItems: document.getElementById('placeholder-items'),
     btnBackToChat: document.getElementById('btn-back-to-chat'),
 
-    // Right sidebar
-    rightSidebar: document.getElementById('right-sidebar'),
-    btnCollapseRight: document.getElementById('btn-collapse-right'),
-    btnExpandRight: document.getElementById('btn-expand-right'),
-    rightTableSearch: document.getElementById('right-table-search'),
-    btnRefreshTables: document.getElementById('btn-refresh-tables'),
-    refreshIcon: document.getElementById('refresh-icon'),
-    rightEmptyText: document.getElementById('right-empty-text'),
-
     // Popover & Modal & Toast
     dshPopover: document.getElementById('dsh-popover'),
     popStatusTag: document.getElementById('pop-status-tag'),
@@ -57,33 +49,24 @@
   let currentMode = 'chat';
   let currentDshState = { status: 'starting', url: '', port: 0, error: '', logs: [] };
   let appMeta = {
-    version: '2.0.0-m0.1',
-    milestone: 'M0.5 · Electron 壳 + DeepSeek Harness 原生融合',
+    version: '2.0.0-m0.2',
+    milestone: 'M0.5 · DeepSeek Harness 原生融合（含右侧表格树插件）',
     mainRoot: '',
     dshHome: '',
     patchFile: '',
     defaultModel: 'zai-coding-cn / glm-5.3-flash',
+    smokeOpenTables: false,
   };
   let loadedDshUrl = '';
   let webviewNotifiedReady = false;
-  let themeSyncTimer = null;
+  let syncTimer = null;
   let toastTimer = null;
 
   const PLACEHOLDER_VIEWS = {
-    table: {
-      badge: 'M1 / M2 计划迁移',
-      title: '表格工作区（结构占位）',
-      desc: 'Agent 会话、插件与自动化能力已直接交由 DeepSeek Harness 托管；后续将在 M1/M2 把只读查表与 Univer 表格视图迁入此工作区。',
-      items: [
-        { name: '只读查表与跨表索引（Excel / CSV）', tag: 'M1 规划', live: false },
-        { name: 'Univer 在线表格预览与精准写回', tag: 'M2 规划', live: false },
-        { name: '当前激活表选区同步给 DeepSeek Harness', tag: 'M2 规划', live: false },
-      ],
-    },
     flow: {
       badge: 'M4 计划迁移',
       title: '流程图画布（结构占位）',
-      desc: '保留虾滑顶部流程图模式入口，待核心对话与表格工具稳定后再按需迁入可视化节点编排。',
+      desc: '保留虾滑顶部流程图模式入口，待核心对话与表格工具稳定后再作为 DeepSeek Harness 原生插件或工作区迁入。',
       items: [
         { name: '策划系统流程 / 状态机画布', tag: 'M4 规划', live: false },
         { name: '从对话一键生成流程图节点', tag: 'M4 规划', live: false },
@@ -92,10 +75,10 @@
     browser: {
       badge: 'M4 计划迁移',
       title: '内置浏览器（结构占位）',
-      desc: '保留虾滑内置资料查阅入口，便于后续查阅在线策划文档、Wiki 或数据看板。',
+      desc: 'DeepSeek Harness 右侧边栏已原生具备浏览器/文档预览能力，后续可按需接入策划文档与 Wiki 采集。',
       items: [
-        { name: '内置网页预览与文档采集', tag: 'M4 规划', live: false },
-        { name: '网页内容一键送入对话上下文', tag: 'M4 规划', live: false },
+        { name: 'DeepSeek Harness 原生右侧边栏预览', tag: 'DSH 原生支持', live: true },
+        { name: '内网策划文档与网页内容一键送入上下文', tag: 'M4 规划', live: false },
       ],
     },
   };
@@ -163,26 +146,73 @@
     els.placeholderLayer.classList.remove('hidden');
   }
 
-  // 自动跟随 DeepSeek Harness 浅色 / 深色主题（data-ds-dark-theme）
-  async function syncThemeFromDsh() {
+  async function invokeDshTablesBridge(expr) {
+    const currentUrl = els.dshWebview.getURL ? els.dshWebview.getURL() : '';
+    if (!currentUrl || !currentUrl.startsWith('http://127.0.0.1')) {
+      return { ok: false, reason: 'not-ready' };
+    }
     try {
-      const currentUrl = els.dshWebview.getURL ? els.dshWebview.getURL() : '';
-      if (!currentUrl || !currentUrl.startsWith('http://127.0.0.1')) return;
-      const isDark = await els.dshWebview.executeJavaScript(
-        "Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'))"
-      );
-      document.body.toggleAttribute('data-ds-dark-theme', Boolean(isDark));
-    } catch {
-      // ignore transient navigation errors
+      return await els.dshWebview.executeJavaScript(expr);
+    } catch (err) {
+      return { ok: false, reason: err instanceof Error ? err.message : String(err) };
     }
   }
 
-  function startThemeSync() {
-    if (themeSyncTimer) return;
-    syncThemeFromDsh();
-    themeSyncTimer = setInterval(() => {
-      if (!document.hidden) syncThemeFromDsh();
-    }, 1500);
+  // 自动同步 DSH 的深浅主题 + 右侧「表格文件」激活态
+  async function syncStateFromDsh() {
+    const res = await invokeDshTablesBridge(`(() => {
+      const isDark = Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'));
+      const bridge = window.__XIAHUA_TABLES_BRIDGE__;
+      const tables = bridge && typeof bridge.getState === 'function' ? bridge.getState() : null;
+      return { ok: true, isDark, tables };
+    })()`);
+    if (!res || !res.ok) return;
+    document.body.toggleAttribute('data-ds-dark-theme', Boolean(res.isDark));
+    const isTablesOpen = Boolean(
+      currentMode === 'chat' && res.tables?.expanded && res.tables?.activeKind === 'xiahua-tables'
+    );
+    els.btnToggleTables.classList.toggle('active', isTablesOpen);
+  }
+
+  function startDshSync() {
+    if (syncTimer) return;
+    syncStateFromDsh();
+    syncTimer = setInterval(() => {
+      if (!document.hidden) syncStateFromDsh();
+    }, 1200);
+  }
+
+  async function toggleDshTables() {
+    if (currentMode !== 'chat') setMode('chat');
+    const res = await invokeDshTablesBridge(`(() => {
+      const bridge = window.__XIAHUA_TABLES_BRIDGE__;
+      if (!bridge) return { ok: false, reason: 'bridge-missing' };
+      return bridge.toggleTables();
+    })()`);
+    if (res?.ok) {
+      els.btnToggleTables.classList.toggle('active', Boolean(res.expanded));
+    } else if (res?.reason === 'no-session') {
+      showToast('请先在左侧选择或新建一个会话，再展开右侧「表格文件」');
+    } else {
+      showToast('正在等待 DeepSeek Harness 表格插件就绪...');
+    }
+  }
+
+  async function openDshTablesWithQuery(query) {
+    if (currentMode !== 'chat') setMode('chat');
+    const serialized = JSON.stringify(String(query || ''));
+    const res = await invokeDshTablesBridge(`(() => {
+      const bridge = window.__XIAHUA_TABLES_BRIDGE__;
+      if (!bridge) return { ok: false, reason: 'bridge-missing' };
+      return bridge.openTables(${serialized});
+    })()`);
+    if (res?.ok) {
+      els.btnToggleTables.classList.add('active');
+    } else if (res?.reason === 'no-session') {
+      showToast('请先打开一个会话后检索表格');
+    } else {
+      showToast('正在等待 DeepSeek Harness 表格插件就绪...');
+    }
   }
 
   function renderDshState(state) {
@@ -205,8 +235,8 @@
 
       if (loadedDshUrl !== url) {
         loadedDshUrl = url;
-        els.dshOverlayTitle.textContent = '正在加载 DeepSeek Harness 界面...';
-        els.dshOverlayDesc.textContent = '已连接本地会话服务，正在完成首屏渲染';
+        els.dshOverlayTitle.textContent = '正在加载 DeepSeek Harness 工作台...';
+        els.dshOverlayDesc.textContent = '已连接本地会话服务，正在加载原生界面与「表格文件」插件';
         els.dshSpinner.classList.remove('hidden');
         els.dshOverlayActions.classList.add('hidden');
         els.dshWebview.setAttribute('src', url);
@@ -230,7 +260,7 @@
       els.dshOverlay.classList.remove('hidden');
       els.dshSpinner.classList.remove('hidden');
       els.dshOverlayTitle.textContent = '正在启动 DeepSeek Harness 会话引擎...';
-      els.dshOverlayDesc.textContent = '正在拉起本地 dsh 服务并加载 GLM-5.3-Flash 与 xiahua-bootstrap 插件';
+      els.dshOverlayDesc.textContent = '正在拉起本地 dsh 服务并加载 GLM-5.3-Flash、xiahua-bootstrap 与 xiahua-tables 插件';
       els.dshOverlayActions.classList.add('hidden');
     }
   }
@@ -240,8 +270,43 @@
     const currentUrl = els.dshWebview.getURL ? els.dshWebview.getURL() : '';
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
-      startThemeSync();
-      if (!webviewNotifiedReady) {
+      startDshSync();
+      if (appMeta.smokeOpenTables) {
+        // 等待 DSH 客户端插件挂载并完成表格扫描后再通知截图验收
+        const pollUntilReady = (attemptsLeft) => {
+          invokeDshTablesBridge(`(() => {
+            const b = window.__XIAHUA_TABLES_BRIDGE__;
+            if (!b) return { ok: false, reason: 'waiting-bridge' };
+            const st = b.getState();
+            if (!st.expanded || st.activeKind !== 'xiahua-tables') {
+              const opened = b.openTables();
+              return { ok: false, reason: 'opening', opened, st };
+            }
+            return { ok: true, st };
+          })()`).then((res) => {
+            const scanStatus = res?.st?.scan?.status;
+            if (res?.ok) {
+              els.btnToggleTables.classList.add('active');
+              if (scanStatus === 'done' || scanStatus === 'error' || attemptsLeft <= 0) {
+                console.log('[SMOKE_TABLES_STATE]', JSON.stringify(res.st));
+                if (!webviewNotifiedReady) {
+                  webviewNotifiedReady = true;
+                  api?.notifyWebviewReady();
+                }
+                return;
+              }
+            }
+            if (attemptsLeft > 0) {
+              setTimeout(() => pollUntilReady(attemptsLeft - 1), 400);
+            } else if (!webviewNotifiedReady) {
+              console.log('[SMOKE_TABLES_TIMEOUT]', JSON.stringify(res));
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          });
+        };
+        setTimeout(() => pollUntilReady(30), 1000);
+      } else if (!webviewNotifiedReady) {
         webviewNotifiedReady = true;
         api?.notifyWebviewReady();
       }
@@ -249,7 +314,6 @@
   });
 
   els.dshWebview.addEventListener('did-fail-load', (event) => {
-    // Ignore aborted navigations caused by token redirect (/?token=... -> /)
     if (event.errorCode === -3) return;
     els.dshOverlay.classList.remove('hidden');
     els.dshSpinner.classList.add('hidden');
@@ -263,7 +327,17 @@
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
+  els.btnToggleTables.addEventListener('click', () => {
+    toggleDshTables();
+  });
+
   els.btnBackToChat.addEventListener('click', () => setMode('chat'));
+
+  els.headerTableSearch.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      openDshTablesWithQuery(els.headerTableSearch.value.trim());
+    }
+  });
 
   els.btnConfig.addEventListener('click', () => {
     openModal(
@@ -277,6 +351,10 @@
         <div class="modal-kv">
           <div class="modal-kv-label">默认模型通道</div>
           <div class="modal-kv-val">${escapeHtml(appMeta.defaultModel)}</div>
+        </div>
+        <div class="modal-kv">
+          <div class="modal-kv-label">已挂载虾滑原生插件</div>
+          <div class="modal-kv-val">xiahua-bootstrap（自检工具）、xiahua-tables（DSH 右侧栏「表格文件」树）</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">配置补丁 (cordis.patch.yml)</div>
@@ -295,7 +373,7 @@
     openModal(
       '设置说明',
       `
-      <p style="margin-bottom: 12px;">会话管理、插件管理、自动化任务与外观主题（含浅色/深色）均直接使用左侧 DeepSeek Harness 原生界面管理，虾滑外框会自动跟随主题切换。</p>
+      <p style="margin-bottom: 12px;">会话管理、插件管理、自动化任务、右侧「表格文件」侧边栏与外观主题（含浅色/深色）均已直接融入 DeepSeek Harness 原生界面，后续所有 Agent 业务均基于 DeepSeek Harness 插件体系开发。</p>
       <div class="modal-kv-list">
         <div class="modal-kv">
           <div class="modal-kv-label">桌面端版本</div>
@@ -312,62 +390,24 @@
 
   els.btnHelp.addEventListener('click', () => {
     openModal(
-      '虾滑 V2 渐进式重构说明',
+      '虾滑 V2 架构说明（DeepSeek Harness 原生插件模式）',
       `
       <div class="modal-kv-list">
         <div class="modal-kv">
-          <div class="modal-kv-label">架构分工</div>
-          <div class="modal-kv-val">Agent 对话、会话管理、插件与自动化能力完全复用 DeepSeek Harness；虾滑桌面壳专注承载游戏策划专属工作区（表格目录、Univer 画布、流程图等）。</div>
+          <div class="modal-kv-label">已融入 DeepSeek Harness</div>
+          <div class="modal-kv-val">左侧会话/插件/自动化 + 中央主对话 + 右侧可停靠「表格文件」管理树（均以零上游修改的 Cordis 插件方式挂载）。</div>
         </div>
         <div class="modal-kv">
           <div class="modal-kv-label">下一步 · M1 只读查表</div>
-          <div class="modal-kv-val">右侧表格目录扫描与只读 Excel/CSV 检索插件（作为 DSH 原生插件挂载）。</div>
+          <div class="modal-kv-val">在 xiahua-tables / excel 插件中补齐 327 表极速索引与只读查表工具（peek / query / investigate）。</div>
         </div>
         <div class="modal-kv">
-          <div class="modal-kv-label">后续 · M2 / M3 / M4</div>
-          <div class="modal-kv-val">Univer 表格视图安全写回、策划技能体系沉淀、流程图与内置浏览器按需迁入。</div>
+          <div class="modal-kv-label">后续 · M2 Univer 表格查看器</div>
+          <div class="modal-kv-val">作为 DSH 右侧边栏的 *.xlsx / *.csv 资源查看器插件注册，点击表格树即可在 DSH 标签页内直接编辑与安全写回。</div>
         </div>
       </div>
       `
     );
-  });
-
-  els.headerTableSearch.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
-      const q = els.headerTableSearch.value.trim();
-      els.rightTableSearch.value = q;
-      updateRightEmptyText(q);
-      if (els.rightSidebar.classList.contains('collapsed')) {
-        setRightCollapsed(false);
-      }
-      showToast(q ? `暂无匹配“${q}”的表格（表格目录待 M1 接入）` : '表格目录将在 M1 迭代接入');
-    }
-  });
-
-  // Right table sidebar events
-  function setRightCollapsed(collapsed) {
-    els.rightSidebar.classList.toggle('collapsed', collapsed);
-    els.btnExpandRight.classList.toggle('hidden', !collapsed);
-  }
-
-  els.btnCollapseRight.addEventListener('click', () => setRightCollapsed(true));
-  els.btnExpandRight.addEventListener('click', () => setRightCollapsed(false));
-
-  function updateRightEmptyText(query) {
-    els.rightEmptyText.textContent = query
-      ? `未找到包含“${query}”的表格文件`
-      : '无表格文件';
-  }
-
-  els.rightTableSearch.addEventListener('input', () => {
-    updateRightEmptyText(els.rightTableSearch.value.trim());
-  });
-
-  els.btnRefreshTables.addEventListener('click', () => {
-    els.refreshIcon.classList.remove('spin-once');
-    void els.refreshIcon.offsetWidth;
-    els.refreshIcon.classList.add('spin-once');
-    showToast('表格文件树当前为结构占位，将在 M1 接入目录扫描');
   });
 
   // Status popover events
@@ -388,7 +428,7 @@
     els.dshPopover.classList.add('hidden');
     if (currentDshState.url) {
       els.dshWebview.reload();
-      showToast('已刷新主会话视图');
+      showToast('已刷新界面');
     }
   });
 

@@ -8,7 +8,7 @@
 </head>
 <body>
   <div class="app-shell">
-    <!-- 顶部栏：与 DeepSeek Harness 视觉规范统一的虾滑三段式顶部栏 -->
+    <!-- 顶部栏：与 DeepSeek Harness 视觉规范统一的精简顶栏 -->
     <header class="top-header">
       <div class="header-left">
         <button id="btn-config" class="pill-btn" type="button" title="当前配置">
@@ -20,7 +20,7 @@
           <span>当前配置</span>
         </button>
 
-        <button id="btn-settings" class="icon-btn" type="button" title="设置">
+        <button id="btn-settings" class="icon-btn" type="button" title="设置说明">
           <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="8" cy="8" r="2.2" />
             <path d="M13.2 8a5.2 5.2 0 0 0-.08-.9l1.28-1-1.2-2.08-1.54.52a5.25 5.25 0 0 0-1.56-.9L9.82 2h-2.4l-.28 1.64a5.25 5.25 0 0 0-1.56.9l-1.54-.52L2.84 6.1l1.28 1a5.2 5.2 0 0 0 0 1.8l-1.28 1 1.2 2.08 1.54-.52c.48.38 1 .68 1.56.9L7.42 14h2.4l.28-1.64c.56-.22 1.08-.52 1.56-.9l1.54.52 1.2-2.08-1.28-1c.05-.3.08-.6.08-.9Z" />
@@ -38,14 +38,14 @@
 
       <div class="header-center">
         <div class="mode-group">
-          <button id="mode-chat" class="icon-btn mode-btn active" data-mode="chat" type="button" title="主对话（DeepSeek Harness）">
+          <button id="mode-chat" class="icon-btn mode-btn active" data-mode="chat" type="button" title="主工作台（DeepSeek Harness）">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2.5 3.6A1.6 1.6 0 0 1 4.1 2h7.8a1.6 1.6 0 0 1 1.6 1.6v6.2a1.6 1.6 0 0 1-1.6 1.6H6.6L3.4 13.8c-.45.32-.9 0-.9-.55V3.6Z" />
               <path d="M5.4 5.8h5.2M5.4 8.2h3.4" />
             </svg>
           </button>
 
-          <button id="mode-table" class="icon-btn mode-btn" data-mode="table" type="button" title="表格视图（占位）">
+          <button id="btn-toggle-tables" class="icon-btn" type="button" title="展开/收起 DeepSeek Harness 右侧「表格文件」管理树">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2.2" y="2.4" width="11.6" height="11.2" rx="1.6" />
               <path d="M2.2 6h11.6M2.2 9.8h11.6M6.5 6v7.6M10.4 6v7.6" />
@@ -89,9 +89,8 @@
       </div>
     </header>
 
-    <!-- 主体两栏结构：左+中直接交由 DeepSeek Harness 托管（会话/插件/自动化/工作区），右为虾滑可折叠表格面板 -->
+    <!-- 主体全幅承载 DeepSeek Harness（左侧会话/插件 + 中央主对话 + 右侧已原生融入「表格文件」树） -->
     <div class="workspace-body">
-      <!-- 主工作区：DeepSeek Harness 常驻不销毁 + 顶部非对话模式占位覆盖层 -->
       <main class="main-stage">
         <section id="dsh-layer" class="dsh-layer">
           <webview
@@ -107,7 +106,7 @@
               <div id="dsh-spinner" class="spinner"></div>
               <h2 id="dsh-overlay-title" class="overlay-title">正在启动 DeepSeek Harness 会话引擎...</h2>
               <p id="dsh-overlay-desc" class="overlay-desc">
-                正在拉起本地 dsh 服务并加载 GLM-5.3-Flash 与 xiahua-bootstrap 插件
+                正在拉起本地 dsh 服务并加载 GLM-5.3-Flash、xiahua-bootstrap 与 xiahua-tables 插件
               </p>
               <pre id="dsh-overlay-logs" class="overlay-logs"></pre>
               <div id="dsh-overlay-actions" class="overlay-actions hidden">
@@ -117,7 +116,7 @@
           </div>
         </section>
 
-        <!-- 非对话视图占位覆盖层（切换时不卸载 webview，不中断对话流） -->
+        <!-- 非对话视图占位覆盖层（仅流程图 / 浏览器占位；切换时不卸载 webview） -->
         <section id="placeholder-layer" class="placeholder-layer hidden">
           <div class="placeholder-card">
             <div id="placeholder-badge" class="placeholder-badge">结构占位</div>
@@ -125,57 +124,11 @@
             <p id="placeholder-desc" class="placeholder-desc"></p>
             <div id="placeholder-items" class="placeholder-items"></div>
             <div class="placeholder-actions">
-              <button id="btn-back-to-chat" class="primary-btn" type="button">返回主对话（DeepSeek Harness）</button>
+              <button id="btn-back-to-chat" class="primary-btn" type="button">返回 DeepSeek Harness 工作台</button>
             </div>
           </div>
         </section>
-
-        <!-- 折叠右侧表格面板后的悬浮展开按钮 -->
-        <button id="btn-expand-right" class="edge-expand-btn hidden" type="button" title="展开右侧表格面板">
-          <svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10 3.8 5.8 8 10 12.2" />
-          </svg>
-        </button>
       </main>
-
-      <!-- 右侧表格文件树面板：与 DeepSeek Harness 侧边栏完全同构的视觉风格 -->
-      <aside id="right-sidebar" class="right-sidebar">
-        <div class="right-sidebar-header">
-          <button id="btn-collapse-right" class="icon-btn right-icon-btn" type="button" title="收起表格面板">
-            <svg class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M6 3.8 10.2 8 6 12.2" />
-            </svg>
-          </button>
-
-          <div class="right-search-box">
-            <svg class="right-search-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="7.2" cy="7.2" r="4.4" />
-              <path d="m10.5 10.5 2.8 2.8" />
-            </svg>
-            <input id="right-table-search" class="right-search-input" type="text" placeholder="搜索表格..." autocomplete="off" />
-          </div>
-
-          <button id="btn-refresh-tables" class="icon-btn right-icon-btn" type="button" title="刷新表格目录（占位）">
-            <svg id="refresh-icon" class="icon-sm" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M13 8a5 5 0 1 1-1.3-3.36" />
-              <path d="M13 3.2v2.7h-2.7" />
-            </svg>
-          </button>
-        </div>
-
-        <div class="right-sidebar-body">
-          <div class="right-empty-state">
-            <div class="right-empty-icon">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2.5" />
-                <path d="M3 9.5h18M9.5 9.5V20M15 9.5V20" />
-              </svg>
-            </div>
-            <div id="right-empty-text" class="right-empty-text">无表格文件</div>
-            <div class="right-empty-sub">表格目录将在 M1 阶段接入</div>
-          </div>
-        </div>
-      </aside>
     </div>
   </div>
 
@@ -188,10 +141,10 @@
     <div class="popover-meta">
       <div class="meta-row"><span>默认模型</span><strong id="pop-model">zai-coding-cn / glm-5.3-flash</strong></div>
       <div class="meta-row"><span>本地端口</span><strong id="pop-port">-</strong></div>
-      <div class="meta-row"><span>会话与插件管理</span><strong>由 DeepSeek Harness 原生托管</strong></div>
+      <div class="meta-row"><span>虾滑原生插件</span><strong>xiahua-bootstrap · xiahua-tables</strong></div>
     </div>
     <div class="popover-actions">
-      <button id="btn-reload-webview" class="ghost-btn" type="button">刷新主对话</button>
+      <button id="btn-reload-webview" class="ghost-btn" type="button">刷新界面</button>
       <button id="btn-restart-dsh" class="ghost-btn" type="button">重启 DSH</button>
       <button id="btn-open-browser" class="ghost-btn" type="button">浏览器打开</button>
     </div>

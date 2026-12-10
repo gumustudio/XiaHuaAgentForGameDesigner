@@ -24,10 +24,8 @@
   --dsw-radius-xl: 20px;
 
   --header-height: 48px;
-  --right-width: 268px;
 }
 
-/* 与 DeepSeek Harness 完全一致的平滑超椭圆圆角（Chromium/Electron 45 原生支持） */
 @supports (corner-shape: superellipse(1.5)) {
   :root {
     --dsw-corner-shape: superellipse(1.5);
@@ -40,7 +38,7 @@
   }
 }
 
-/* Light Theme Tokens（与 DSH design-platform.css 一一对应） */
+/* Light Theme Tokens */
 body {
   --dsw-static-deepseek-50: rgb(237, 243, 254);
   --dsw-static-deepseek-100: rgb(228, 237, 253);
@@ -189,7 +187,7 @@ body {
   background: var(--dsw-alias-bg-base);
 }
 
-/* ===== 顶部导航栏（与 DSH 侧栏同色 #f9fafb + 0.5px 细线，无缝衔接） ===== */
+/* ===== 顶部导航栏 ===== */
 .top-header {
   height: var(--header-height);
   flex-shrink: 0;
@@ -229,7 +227,6 @@ body {
   gap: 2px;
 }
 
-/* DSH 风格主胶囊按钮（匹配 "+ 新会话" 轻白底 + l2 细描边 + 10px 超椭圆圆角） */
 .pill-btn {
   display: inline-flex;
   align-items: center;
@@ -255,7 +252,6 @@ body {
   border-color: var(--dsw-alias-border-l3);
 }
 
-/* DSH 标准 28x28 图标按钮（与 SidebarRight.module.css .iconButton 几何尺寸完全一致） */
 .icon-btn {
   display: inline-flex;
   align-items: center;
@@ -280,18 +276,16 @@ body {
   color: var(--dsw-alias-label-primary);
 }
 
-/* 模式激活态采用 DSH 标志性淡蓝底 + DeepSeek 蓝图标 */
-.mode-btn.active {
+.icon-btn.active {
   background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
 }
 
-.mode-btn.active:hover {
+.icon-btn.active:hover {
   background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
 }
 
-/* DSH 风格顶部搜索框（白底 + l2 边框 + 12px 超椭圆圆角 + DeepSeek 蓝聚焦环） */
 .header-search-box {
   position: relative;
   display: flex;
@@ -339,7 +333,6 @@ body {
   color: var(--dsw-alias-label-caption);
 }
 
-/* 右侧连接状态胶囊（全圆角配 corner-shape: round，符合 DSH corner-shape 规范） */
 .status-pill {
   display: inline-flex;
   align-items: center;
@@ -393,7 +386,7 @@ body {
   50% { opacity: 0.45; transform: scale(0.88); }
 }
 
-/* ===== 主体两栏（左+中无边框直通 DSH，右侧镜像 DSH 侧栏） ===== */
+/* ===== 主工作区（100% 全幅承载 DeepSeek Harness） ===== */
 .workspace-body {
   position: relative;
   flex: 1;
@@ -402,7 +395,6 @@ body {
   background: var(--dsw-alias-bg-base);
 }
 
-/* ----- 主工作区（完全承接 DeepSeek Harness 左侧栏 + 会话画布） ----- */
 .main-stage {
   position: relative;
   flex: 1;
@@ -505,7 +497,7 @@ body {
   gap: 8px;
 }
 
-/* 非对话视图占位层（与 DSH 白底 + 超椭圆卡片完全一致） */
+/* 非对话视图占位层 */
 .placeholder-layer {
   position: absolute;
   inset: 0;
@@ -593,167 +585,7 @@ body {
   justify-content: flex-end;
 }
 
-/* ----- 右侧表格面板（与 DSH 左侧边栏完全对称：#f9fafb 底色 + 细边分割线） ----- */
-.right-sidebar {
-  width: var(--right-width);
-  flex-shrink: 0;
-  display: flex;
-  flex-direction: column;
-  background: var(--dsw-specific-sidebar-fill);
-  border-left: 0.5px solid var(--dsw-alias-border-l3);
-  overflow: hidden;
-  transition:
-    width var(--ds-transition-duration-slow) var(--ds-ease-in-out),
-    opacity var(--ds-transition-duration) var(--ds-ease-in-out),
-    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
-}
-
-.right-sidebar.collapsed {
-  width: 0;
-  border-left-color: transparent;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.right-sidebar-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 10px 10px 10px;
-  border-bottom: 1px solid var(--dsw-alias-border-l1);
-}
-
-.right-icon-btn {
-  width: 28px;
-  height: 28px;
-  flex-shrink: 0;
-}
-
-.right-search-box {
-  position: relative;
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  align-items: center;
-  height: 28px;
-  background: var(--dsw-specific-input-major);
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  padding: 0 8px 0 26px;
-  transition:
-    border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    box-shadow var(--ds-transition-duration-fast) var(--ds-ease-in-out);
-}
-
-.right-search-box:hover {
-  border-color: var(--dsw-alias-border-l3);
-}
-
-.right-search-box:focus-within {
-  border-color: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary) 16%, transparent);
-}
-
-.right-search-icon {
-  position: absolute;
-  left: 8px;
-  width: 12.5px;
-  height: 12.5px;
-  color: var(--dsw-alias-label-tertiary);
-  pointer-events: none;
-}
-
-.right-search-input {
-  width: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  font-family: inherit;
-  font-size: 12px;
-  color: var(--dsw-alias-label-primary);
-}
-
-.right-search-input::placeholder {
-  color: var(--dsw-alias-label-caption);
-}
-
-.right-sidebar-body {
-  flex: 1;
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 40px 18px;
-}
-
-.right-empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 8px;
-}
-
-.right-empty-icon {
-  width: 36px;
-  height: 36px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-tertiary);
-}
-
-.right-empty-icon svg {
-  width: 18px;
-  height: 18px;
-}
-
-.right-empty-text {
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.right-empty-sub {
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-caption);
-  max-width: 196px;
-}
-
-/* 折叠右侧面板后的悬浮展开按钮（DSH 风格轻量白底圆角按钮） */
-.edge-expand-btn {
-  position: absolute;
-  top: 10px;
-  right: 12px;
-  z-index: 12;
-  width: 28px;
-  height: 28px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--dsw-alias-border-l2);
-  border-radius: var(--dsw-radius-sm);
-  background: var(--dsw-specific-input-major);
-  color: var(--dsw-alias-label-secondary);
-  box-shadow: var(--dsw-shadow-card);
-  cursor: pointer;
-  transition:
-    background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
-    color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
-}
-
-.edge-expand-btn:hover {
-  background: var(--dsw-alias-card-fill-hover);
-  color: var(--dsw-alias-label-primary);
-}
-
-.spin-once {
-  animation: spin 0.55s ease-out;
-}
-
-/* ===== 通用按钮（对齐 DSH 主/次按钮风格） ===== */
+/* ===== 通用按钮 ===== */
 .primary-btn {
   height: 32px;
   padding: 0 14px;
@@ -961,7 +793,7 @@ body {
   word-break: break-all;
 }
 
-/* ===== Toast（对齐 DSH toast 语义色） ===== */
+/* ===== Toast ===== */
 .toast {
   position: fixed;
   left: 50%;

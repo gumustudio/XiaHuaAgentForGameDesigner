@@ -1,0 +1,22 @@
+{
+  "name": "xiahua-tables",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 策划表格文件管理树插件（原生融入 DeepSeek Harness 右侧边栏）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-api-workspace-files",
+        "@deepseek-ai/dsh-client-ui-sidebar-right",
+        "@deepseek-ai/dsh-client-ui-session",
+        "@deepseek-ai/dsh-api-remotes"
+      ]
+    }
+  }
+}

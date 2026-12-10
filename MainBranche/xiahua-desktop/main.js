@@ -29,6 +29,7 @@ function parseArgValue(flag) {
 }
 
 const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
+const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
 
 function loadEnvFile(filePath) {
@@ -234,6 +235,14 @@ function createWindow() {
     broadcastDshState();
   });
 
+  if (SMOKE_VERIFY_PATH) {
+    mainWindow.webContents.on('console-message', (event) => {
+      if (typeof event.message === 'string' && event.message.startsWith('[SMOKE_')) {
+        console.log(event.message);
+      }
+    });
+  }
+
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
@@ -247,12 +256,13 @@ ipcMain.handle('xiahua:restart-dsh', async () => {
 });
 
 ipcMain.handle('xiahua:get-meta', () => ({
-  version: '2.0.0-m0.1',
-  milestone: 'M0.5 · Electron 壳 + DeepSeek Harness 主会话集成',
+  version: '2.0.0-m0.2',
+  milestone: 'M0.5 · DeepSeek Harness 原生融合（含右侧表格树插件）',
   mainRoot: MAIN_ROOT,
   dshHome: DSH_HOME,
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
+  smokeOpenTables: SMOKE_OPEN_TABLES,
 }));
 
 ipcMain.handle('xiahua:open-external', async (_event, targetUrl) => {

@@ -7,7 +7,8 @@
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
 - `xiahua/cordis.patch.yml`：虾滑 V2 的插件与模型覆盖配置（挂载智谱 Coding Plan `glm-5.3-flash` 并设为默认模型，挂入虾滑最小验证插件）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
-- `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（对齐 DeepSeek Harness 配色、超椭圆圆角与深浅主题；移除冗余左侧栏，直接复用 DSH 原生会话/插件/自动化管理，顶部保留模式切换与表格检索，右侧保留可折叠表格面板）。
+- `xiahua/plugins/xiahua-tables/`：虾滑 V2 原生 DSH 双端插件（`dsh.client`），将「表格文件」管理树直接注册进 DeepSeek Harness 右侧边栏（支持 ripgrep 极速检索工作区 Excel/CSV、目录折叠、关键词过滤、一键复制路径与点击预览，在桌面端和独立 Web 端均原生可用）。
+- `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（1:1 对齐 DSH 视觉与深浅主题；左右侧栏均不再重复建设，全幅以 DeepSeek Harness 为主，顶栏保留快捷配置/表格检索/模式联动）。
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。
 - `.dsh-home/`（本地 gitignored）：隔离存放虾滑 V2 自己的会话历史、设置与凭据状态，不污染全局用户目录。
 - `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（自动拉起并托管本地 `dsh web`）。

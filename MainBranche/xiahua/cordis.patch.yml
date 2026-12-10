@@ -21,3 +21,7 @@
     # 虾滑 V2 最小验证插件（按 dsh 约定使用绝对路径）
     - id: xiahua-bootstrap
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-bootstrap/index.ts'
+
+    # 虾滑 V2 表格文件管理树插件（原生融入 DeepSeek Harness 右侧边栏）
+    - id: xiahua-tables
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-tables/index.ts'
