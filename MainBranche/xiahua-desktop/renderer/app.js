@@ -6,13 +6,13 @@
     btnConfig: document.getElementById('btn-config'),
     configBtnLabel: document.getElementById('config-btn-label'),
     btnHelp: document.getElementById('btn-help'),
-    btnToggleTables: document.getElementById('btn-toggle-tables'),
     headerTableSearch: document.getElementById('header-table-search'),
+    headerSearchDropdown: document.getElementById('header-search-dropdown'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
     btnDshStatus: document.getElementById('btn-dsh-status'),
     statusText: document.getElementById('status-text'),
 
-    // Main stage & DSH webview
+    // Main stage & layers
     dshWebview: document.getElementById('dsh-webview'),
     dshOverlay: document.getElementById('dsh-overlay'),
     dshSpinner: document.getElementById('dsh-spinner'),
@@ -21,6 +21,7 @@
     dshOverlayLogs: document.getElementById('dsh-overlay-logs'),
     dshOverlayActions: document.getElementById('dsh-overlay-actions'),
     btnRetryDsh: document.getElementById('btn-retry-dsh'),
+    tablesLayer: document.getElementById('tables-layer'),
 
     // Placeholder layer
     placeholderLayer: document.getElementById('placeholder-layer'),
@@ -57,8 +58,10 @@
     dshHome: '',
     patchFile: '',
     defaultModel: 'zai-coding-cn / glm-5.3-flash',
+    webviewPreloadUrl: '',
     smokeOpenTables: false,
     smokeTablesMode: '',
+    smokeTablesEditor: '',
     smokeNewChat: false,
     smokeSettingsTab: '',
     smokeSkillsPanel: false,
@@ -68,6 +71,9 @@
   let webviewNotifiedReady = false;
   let syncTimer = null;
   let toastTimer = null;
+  let tablesEditor = null;
+  let tablesBundlePromise = null;
+  let cachedProjectTables = null;
 
   const PLACEHOLDER_VIEWS = {
     flow: {
@@ -117,15 +123,74 @@
     els.modalBackdrop.classList.add('hidden');
   }
 
+  function loadTablesEditorAssets() {
+    if (tablesBundlePromise) return tablesBundlePromise;
+    tablesBundlePromise = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[data-xiahua-tables-css]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'tables-editor.bundle.css';
+        link.dataset.xiahuaTablesCss = '1';
+        document.head.appendChild(link);
+      }
+      if (window.XiaHuaTablesEditor?.create) {
+        resolve();
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'tables-editor.bundle.js';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('无法加载 tables-editor.bundle.js，请先在 xiahua-desktop 目录运行 npm run build:tables'));
+      document.body.appendChild(script);
+    });
+    return tablesBundlePromise;
+  }
+
+  async function ensureTablesEditorMounted() {
+    if (tablesEditor) return tablesEditor;
+    await loadTablesEditorAssets();
+    if (!tablesEditor && window.XiaHuaTablesEditor?.create) {
+      tablesEditor = window.XiaHuaTablesEditor.create(els.tablesLayer, {
+        showToast,
+        isDark: () => document.body.hasAttribute('data-ds-dark-theme'),
+        isVisible: () => currentMode === 'tables',
+        openDesignTablesSettings: () => openDshSettingsTab('xiahua-design-tables'),
+      });
+    }
+    return tablesEditor;
+  }
+
+  async function openTableInStandaloneEditor(filePath, opts = {}) {
+    setMode('tables');
+    try {
+      const editor = await ensureTablesEditorMounted();
+      if (!editor) {
+        showToast('表格编辑器初始化失败');
+        return { ok: false, error: 'init-failed' };
+      }
+      return await editor.openFile(filePath, opts);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '加载表格编辑器失败');
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  function hideSearchDropdown() {
+    els.headerSearchDropdown?.classList.add('hidden');
+  }
+
   function setMode(mode) {
     currentMode = mode;
+    hideSearchDropdown();
 
     els.modeButtons.forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.mode === mode);
     });
 
     if (mode === 'chat') {
+      els.tablesLayer.classList.add('is-inactive');
       els.placeholderLayer.classList.add('hidden');
+      tablesEditor?.setVisible(false);
       try {
         els.dshWebview.focus();
       } catch {
@@ -134,6 +199,23 @@
       return;
     }
 
+    if (mode === 'tables') {
+      els.placeholderLayer.classList.add('hidden');
+      els.tablesLayer.classList.remove('is-inactive');
+      void ensureTablesEditorMounted()
+        .then((editor) => {
+          if (!editor) return;
+          editor.setDarkMode(document.body.hasAttribute('data-ds-dark-theme'));
+          editor.setVisible(currentMode === 'tables');
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : '加载表格编辑器失败');
+        });
+      return;
+    }
+
+    els.tablesLayer.classList.add('is-inactive');
+    tablesEditor?.setVisible(false);
     const cfg = PLACEHOLDER_VIEWS[mode];
     if (!cfg) return;
 
@@ -165,22 +247,20 @@
     }
   }
 
-  // 自动同步 DSH 的深浅主题 + 右侧「表格文件」激活态 + 活跃项目环境名
+  // 自动同步 DSH 的深浅主题（联动 Univer darkMode）+ 活跃项目环境名
   async function syncStateFromDsh() {
     const res = await invokeDshTablesBridge(`(() => {
       const isDark = Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'));
-      const bridge = window.__XIAHUA_TABLES_BRIDGE__;
-      const tables = bridge && typeof bridge.getState === 'function' ? bridge.getState() : null;
       const settingsBridge = window.__XIAHUA_SETTINGS_BRIDGE__;
       const activeProfile = settingsBridge && typeof settingsBridge.getActiveProfile === 'function'
         ? settingsBridge.getActiveProfile()
         : null;
-      return { ok: true, isDark, tables, activeProfile };
+      return { ok: true, isDark, activeProfile };
     })()`);
     if (!res || !res.ok) return;
-    document.body.toggleAttribute('data-ds-dark-theme', Boolean(res.isDark));
-    const isTablesOpen = Boolean(currentMode === 'chat' && res.tables?.expanded);
-    els.btnToggleTables.classList.toggle('active', isTablesOpen);
+    const isDark = Boolean(res.isDark);
+    document.body.toggleAttribute('data-ds-dark-theme', isDark);
+    tablesEditor?.setDarkMode(isDark);
     if (els.configBtnLabel) {
       const profileName = res.activeProfile?.name;
       els.configBtnLabel.textContent = profileName ? `当前配置 · ${profileName}` : '当前配置';
@@ -198,20 +278,6 @@
     }, 1200);
   }
 
-  async function toggleDshTables() {
-    if (currentMode !== 'chat') setMode('chat');
-    const res = await invokeDshTablesBridge(`(() => {
-      const bridge = window.__XIAHUA_TABLES_BRIDGE__;
-      if (!bridge) return { ok: false, reason: 'bridge-missing' };
-      return bridge.toggleTables();
-    })()`);
-    if (res?.ok) {
-      els.btnToggleTables.classList.toggle('active', Boolean(res.expanded));
-    } else {
-      showToast('正在等待策划表格面板就绪...');
-    }
-  }
-
   async function openDshTablesWithQuery(query) {
     if (currentMode !== 'chat') setMode('chat');
     const serialized = JSON.stringify(String(query || ''));
@@ -220,11 +286,39 @@
       if (!bridge) return { ok: false, reason: 'bridge-missing' };
       return bridge.openTables(${serialized});
     })()`);
-    if (res?.ok) {
-      els.btnToggleTables.classList.add('active');
-    } else {
+    if (!res?.ok) {
       showToast('正在等待策划表格面板就绪...');
     }
+  }
+
+  async function renderTablesQuickSearch(query) {
+    if (!api?.tables?.listProjectFiles || !els.headerSearchDropdown) return;
+    const needle = String(query || '').trim().toLowerCase();
+    if (!cachedProjectTables) {
+      const res = await api.tables.listProjectFiles();
+      cachedProjectTables = res?.ok ? res : { profileName: '', files: [] };
+    }
+    const files = cachedProjectTables.files || [];
+    const matched = (needle
+      ? files.filter((f) => f.fileName.toLowerCase().includes(needle) || f.relPath.toLowerCase().includes(needle))
+      : files
+    ).slice(0, 14);
+
+    if (matched.length === 0) {
+      els.headerSearchDropdown.innerHTML = `<div class="header-search-empty">${needle ? '未找到匹配的项目表格' : '当前项目环境暂无配置表'}</div>`;
+    } else {
+      els.headerSearchDropdown.innerHTML = matched
+        .map(
+          (f) => `
+            <button type="button" class="header-search-item" data-quick-open="${escapeHtml(f.filePath)}" title="${escapeHtml(f.relPath)}">
+              <span class="header-search-item-name">${escapeHtml(f.relPath)}</span>
+              <span class="header-search-item-ext">${escapeHtml(f.ext)}</span>
+            </button>
+          `,
+        )
+        .join('');
+    }
+    els.headerSearchDropdown.classList.remove('hidden');
   }
 
   function renderDshState(state) {
@@ -255,6 +349,9 @@
         els.dshOverlayDesc.textContent = '已连接本地会话服务，正在完成首屏渲染';
         els.dshSpinner.classList.remove('hidden');
         els.dshOverlayActions.classList.add('hidden');
+        if (appMeta.webviewPreloadUrl && !els.dshWebview.getAttribute('preload')) {
+          els.dshWebview.setAttribute('preload', appMeta.webviewPreloadUrl);
+        }
         els.dshWebview.setAttribute('src', url);
       }
     } else if (status === 'error') {
@@ -510,6 +607,134 @@
             }, 1200);
           });
         }, 1800);
+      } else if (appMeta.smokeTablesEditor) {
+        // 实机端到端验收：独立 Univer 表格工作台（双击打开 / 多表标签 / 写回 / 只看自己 / 暗黑联动 / 切页保活）
+        const runTablesEditorSmoke = async () => {
+          const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+          const mode = String(appMeta.smokeTablesEditor);
+          try {
+            if (mode === 'empty') {
+              setMode('tables');
+              const editor = await ensureTablesEditorMounted();
+              await sleep(900);
+              console.log('[SMOKE_TABLES_EDITOR]', JSON.stringify({ mode, state: editor?.getState() }));
+            } else if (mode === 'dblclick-real') {
+              // 1. 先展开 DSH 右侧独立「策划表格」面板，等待扫描出真实表并触发真实双击事件
+              for (let i = 0; i < 30; i += 1) {
+                const st = await invokeDshTablesBridge(`(() => {
+                  const b = window.__XIAHUA_TABLES_BRIDGE__;
+                  if (!b) return null;
+                  const s = b.getState();
+                  if (!s.expanded) b.openTables();
+                  return b.getState();
+                })()`);
+                if (st?.expanded && st?.scan?.status === 'done' && st?.scan?.count > 0) break;
+                await sleep(350);
+              }
+              await sleep(400);
+              const dblInfo = await invokeDshTablesBridge(`(() => {
+                const row = document.querySelector('.xht-file-row');
+                const hasIpc = Boolean(window.__XIAHUA_HOST_IPC__?.openTableInEditor);
+                if (row) row.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+                return { clicked: Boolean(row), hasIpc, label: row ? (row.textContent || '').trim() : '' };
+              })()`);
+              // 等待独立表格工作台完成加载真实工作簿
+              for (let i = 0; i < 40; i += 1) {
+                if (currentMode === 'tables' && tablesEditor?.getState()?.openTabs?.length > 0) break;
+                await sleep(300);
+              }
+              await sleep(1000);
+              // 切到「职业技能」Sheet，测试「只看自己」自动识别「创建策划 / Author」列并筛选
+              const wb = tablesEditor?.__debugGetActiveWorkbook?.();
+              const jobSheet = wb?.getSheetByName?.('职业技能');
+              if (jobSheet && wb) {
+                wb.setActiveSheet(jobSheet);
+                await sleep(600);
+              }
+              // 验证切回对话再切回表格不丢实例状态
+              setMode('chat');
+              await sleep(400);
+              setMode('tables');
+              await sleep(500);
+              const stAfterSwitch = tablesEditor?.getState();
+              console.log('[SMOKE_TABLES_EDITOR]', JSON.stringify({
+                mode,
+                dblInfo,
+                currentMode,
+                state: stAfterSwitch,
+              }));
+            } else if (mode.startsWith('e2e:')) {
+              // e2e:<xlsxPath>|<csvPath>|<dark|light>
+              const parts = mode.slice(4).split('|');
+              const xlsxPath = parts[0] || '';
+              const csvPath = parts[1] || '';
+              const wantDark = parts[2] === 'dark';
+
+              if (xlsxPath) await openTableInStandaloneEditor(xlsxPath, { projectName: '主干分支' });
+              await sleep(800);
+              if (csvPath) await openTableInStandaloneEditor(csvPath, { projectName: '主干分支' });
+              await sleep(800);
+
+              // 在 CSV 表中写入测试单元格并通过保存按钮/网关写回磁盘
+              const csvWb = tablesEditor?.__debugGetActiveWorkbook?.();
+              let editSaved = null;
+              if (csvWb) {
+                const ws = csvWb.getActiveSheet();
+                ws.getRange('B2').setValue('烈火斩·Univer保存验证');
+                await sleep(500);
+                editSaved = await tablesEditor.saveActive();
+              }
+
+              // 切回第 1 张表测试「只看自己」筛选 & 取消恢复
+              if (xlsxPath) await openTableInStandaloneEditor(xlsxPath, { projectName: '主干分支' });
+              await sleep(500);
+              const beforeOnlyMine = tablesEditor?.getState();
+              tablesEditor?.toggleOnlyMine();
+              await sleep(500);
+              const duringOnlyMine = tablesEditor?.getState();
+
+              const wb1 = tablesEditor?.__debugGetActiveWorkbook?.();
+              const filteredOut = wb1?.getActiveSheet?.()?.getFilter?.()?.getFilteredOutRows?.() || [];
+
+              // 测试关闭「只看自己」能完整恢复全部行
+              tablesEditor?.toggleOnlyMine();
+              await sleep(300);
+              const filteredOutAfterClear = wb1?.getActiveSheet?.()?.getFilter?.()?.getFilteredOutRows?.() || [];
+
+              // 再打开「只看自己」用于截图取证
+              tablesEditor?.toggleOnlyMine();
+              await sleep(300);
+
+              if (wantDark) {
+                await invokeDshTablesBridge(`(() => {
+                  document.body.setAttribute('data-ds-dark-theme', '');
+                  return true;
+                })()`);
+                await syncStateFromDsh();
+                await sleep(500);
+              }
+
+              console.log('[SMOKE_TABLES_EDITOR]', JSON.stringify({
+                mode: wantDark ? 'e2e-dark' : 'e2e-light',
+                editSaved,
+                beforeOnlyMine,
+                duringOnlyMine,
+                filteredOutCount: filteredOut.length,
+                filteredOutRows: filteredOut,
+                filteredOutAfterClearCount: filteredOutAfterClear.length,
+                finalDarkMode: tablesEditor?.getState()?.darkMode,
+              }));
+            }
+          } catch (err) {
+            console.log('[SMOKE_TABLES_EDITOR_ERR]', err instanceof Error ? err.message : String(err));
+          } finally {
+            if (!webviewNotifiedReady) {
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          }
+        };
+        setTimeout(() => { void runTablesEditorSmoke(); }, 1000);
       } else if (appMeta.smokeOpenTables || appMeta.smokeTablesMode) {
         const mode = appMeta.smokeTablesMode || 'open';
         const pollUntilReady = (attemptsLeft) => {
@@ -565,7 +790,6 @@
             const scanStatus = res?.st?.scan?.status;
             const scanReady = mode === 'closed-with-dsh' || scanStatus === 'done' || scanStatus === 'error' || attemptsLeft <= 0;
             if (res?.ok && scanReady) {
-              els.btnToggleTables.classList.toggle('active', Boolean(res.st?.expanded));
               console.log('[SMOKE_TABLES_STATE]', JSON.stringify(res));
               if (!webviewNotifiedReady) {
                 webviewNotifiedReady = true;
@@ -605,20 +829,73 @@
     els.dshOverlayActions.classList.remove('hidden');
   });
 
+  // 接收来自 DSH webview 内 xiahua-tables 插件的双击打开请求
+  els.dshWebview.addEventListener('ipc-message', (event) => {
+    if (event.channel === 'xiahua:open-table-editor') {
+      const payload = event.args?.[0];
+      if (payload && typeof payload.filePath === 'string' && payload.filePath.trim()) {
+        void openTableInStandaloneEditor(payload.filePath, { projectName: payload.projectName || '' });
+      }
+    }
+  });
+
   // Top header events
   els.modeButtons.forEach((btn) => {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
   });
 
-  els.btnToggleTables.addEventListener('click', () => {
-    toggleDshTables();
-  });
-
   els.btnBackToChat.addEventListener('click', () => setMode('chat'));
 
+  els.headerTableSearch.addEventListener('focus', () => {
+    if (currentMode === 'tables') {
+      cachedProjectTables = null;
+      void renderTablesQuickSearch(els.headerTableSearch.value);
+    }
+  });
+
+  els.headerTableSearch.addEventListener('input', () => {
+    if (currentMode === 'tables') {
+      void renderTablesQuickSearch(els.headerTableSearch.value);
+    }
+  });
+
   els.headerTableSearch.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      hideSearchDropdown();
+      return;
+    }
     if (e.key === 'Enter') {
-      openDshTablesWithQuery(els.headerTableSearch.value.trim());
+      const q = els.headerTableSearch.value.trim();
+      if (currentMode === 'tables') {
+        const firstBtn = els.headerSearchDropdown?.querySelector('[data-quick-open]');
+        if (firstBtn) {
+          const target = firstBtn.getAttribute('data-quick-open');
+          hideSearchDropdown();
+          if (target) void openTableInStandaloneEditor(target, { projectName: cachedProjectTables?.profileName || '' });
+        } else {
+          void renderTablesQuickSearch(q);
+        }
+      } else {
+        openDshTablesWithQuery(q);
+      }
+    }
+  });
+
+  els.headerSearchDropdown?.addEventListener('click', (e) => {
+    const item = e.target.closest('[data-quick-open]');
+    if (!item) return;
+    const target = item.getAttribute('data-quick-open');
+    hideSearchDropdown();
+    if (target) {
+      void openTableInStandaloneEditor(target, { projectName: cachedProjectTables?.profileName || '' });
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (els.headerSearchDropdown && !els.headerSearchDropdown.classList.contains('hidden')) {
+      if (!els.headerSearchDropdown.contains(e.target) && e.target !== els.headerTableSearch) {
+        hideSearchDropdown();
+      }
     }
   });
 
@@ -653,8 +930,8 @@
           <div class="modal-kv-val">点击左上角「当前配置」或左下角「设置」即可配置多项目环境（Profile）、项目核心目录、快搜预热索引与表格简洁模式（全部本地持久化在 .dsh-home/xiahua-settings.json，不入 Git 库）。</div>
         </div>
         <div class="modal-kv">
-          <div class="modal-kv-label">后续里程碑 · M1 / M2</div>
-          <div class="modal-kv-val">基于同一份配置源接入 M1 表格只读快搜/查表工具，以及 M2 Univer 表格查看器与简洁模式渲染。</div>
+          <div class="modal-kv-label">独立表格工作台（M1 已接入）</div>
+          <div class="modal-kv-val">顶栏「表格」入口为完全独立的 Univer 官方开源工作台（与 DSH 对话区互不耦合，切换保留编辑与滚动状态），支持从右侧表格树双击打开、多表标签、安全备份写回、磁盘变更自动刷新、「最近打开」与「只看自己」视图筛选。</div>
         </div>
       </div>
       `
@@ -737,6 +1014,9 @@
     try {
       appMeta = await api.getMeta();
       els.popModel.textContent = appMeta.defaultModel || els.popModel.textContent;
+      if (appMeta.webviewPreloadUrl) {
+        els.dshWebview.setAttribute('preload', appMeta.webviewPreloadUrl);
+      }
     } catch {
       // ignore
     }

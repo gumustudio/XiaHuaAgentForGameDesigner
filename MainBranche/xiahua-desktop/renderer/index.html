@@ -38,7 +38,7 @@
             </svg>
           </button>
 
-          <button id="btn-toggle-tables" class="icon-btn" type="button" title="展开/收起右侧独立「策划表格」面板">
+          <button id="mode-tables" class="icon-btn mode-btn" data-mode="tables" type="button" title="独立表格工作台（Univer）">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <rect x="2.2" y="2.4" width="11.6" height="11.2" rx="1.6" />
               <path d="M2.2 6h11.6M2.2 9.8h11.6M6.5 6v7.6M10.4 6v7.6" />
@@ -52,6 +52,7 @@
             <path d="m10.7 10.7 3 3" />
           </svg>
           <input id="header-table-search" type="text" placeholder="搜索表格文件..." autocomplete="off" />
+          <div id="header-search-dropdown" class="header-search-dropdown hidden"></div>
         </div>
 
         <div class="mode-group">
@@ -108,6 +109,9 @@
             </div>
           </div>
         </section>
+
+        <!-- 独立表格编辑器页面（Univer 官方开源 Preset，与 DSH 完全独立；切回对话时保持挂载不丢状态） -->
+        <section id="tables-layer" class="tables-layer is-inactive" aria-label="独立表格工作台"></section>
 
         <!-- 非对话视图占位覆盖层（仅流程图 / 浏览器占位；切换时不卸载 webview） -->
         <section id="placeholder-layer" class="placeholder-layer hidden">

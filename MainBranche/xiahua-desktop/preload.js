@@ -12,4 +12,28 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
     ipcRenderer.on('dsh:state', listener);
     return () => ipcRenderer.removeListener('dsh:state', listener);
   },
+
+  // 独立表格编辑器模块 IPC 契约（全部经由 Node 宿主表格读写网关）
+  tables: {
+    read: (payload) => ipcRenderer.invoke('xiahua:tables:read', payload),
+    save: (payload) => ipcRenderer.invoke('xiahua:tables:save', payload),
+    recentList: () => ipcRenderer.invoke('xiahua:tables:recent-list'),
+    recentRemove: (filePath) => ipcRenderer.invoke('xiahua:tables:recent-remove', filePath),
+    recentPrune: () => ipcRenderer.invoke('xiahua:tables:recent-prune'),
+    watchStop: (filePath) => ipcRenderer.invoke('xiahua:tables:watch-stop', filePath),
+    getSettings: () => ipcRenderer.invoke('xiahua:tables:get-settings'),
+    listProjectFiles: () => ipcRenderer.invoke('xiahua:tables:list-project-files'),
+    pickFile: () => ipcRenderer.invoke('xiahua:tables:pick-file'),
+    revealInExplorer: (filePath) => ipcRenderer.invoke('xiahua:tables:reveal-in-explorer', filePath),
+    onFileChanged: (callback) => {
+      const listener = (_event, evt) => callback(evt);
+      ipcRenderer.on('xiahua:tables:file-changed', listener);
+      return () => ipcRenderer.removeListener('xiahua:tables:file-changed', listener);
+    },
+    onSettingsUpdated: (callback) => {
+      const listener = (_event, snapshot) => callback(snapshot);
+      ipcRenderer.on('xiahua:tables:settings-updated', listener);
+      return () => ipcRenderer.removeListener('xiahua:tables:settings-updated', listener);
+    },
+  },
 });

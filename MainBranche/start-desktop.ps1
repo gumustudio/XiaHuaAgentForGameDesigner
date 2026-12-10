@@ -29,6 +29,20 @@ if (-not (Test-Path $ElectronExe) -and -not (Test-Path $ElectronCmd)) {
   }
 }
 
+$BundleJs = Join-Path $DesktopDir 'renderer\tables-editor.bundle.js'
+if (-not (Test-Path $BundleJs)) {
+  Write-Host '[XiaHua V2 Desktop] 正在构建 Univer 表格编辑器离线包...'
+  Push-Location $DesktopDir
+  try {
+    & npm.cmd run build:tables
+    if ($LASTEXITCODE -ne 0) {
+      throw "build:tables 失败，退出码: $LASTEXITCODE"
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
 $argsList = @('.')
 if ($DshUrl) {
   $argsList += @('--dsh-url', $DshUrl)

@@ -599,6 +599,20 @@ window.__ModuleLoader__.load({
           }
         }, [flashToast])
 
+        const openFileInEditorOrOS = useCallback((file) => {
+          const hostIpc = window.__XIAHUA_HOST_IPC__
+          if (hostIpc && typeof hostIpc.openTableInEditor === 'function' && file.absPath) {
+            hostIpc.openTableInEditor({
+              filePath: file.absPath,
+              fileName: file.name,
+              relPath: file.relPath,
+              projectName: data.profileName || '',
+            })
+            return
+          }
+          void openFileInOS(file, 'file')
+        }, [data.profileName, openFileInOS])
+
         const copyFilePath = useCallback((e, file) => {
           e.stopPropagation()
           const text = file.absPath || file.relPath
@@ -640,7 +654,9 @@ window.__ModuleLoader__.load({
             const isCopied = copiedPath === file.relPath
             const isSelected = selectedRelPath === file.relPath
             const sizeLabel = formatSize(file.size)
-            const tip = sizeLabel ? `${file.relPath}（${sizeLabel}）\n双击使用默认程序打开` : `${file.relPath}\n双击使用默认程序打开`
+            const hasEmbeddedEditor = Boolean(window.__XIAHUA_HOST_IPC__?.openTableInEditor)
+            const actionHint = hasEmbeddedEditor ? '双击在虾滑表格编辑器中打开' : '双击使用默认程序打开'
+            const tip = sizeLabel ? `${file.relPath}（${sizeLabel}）\n${actionHint}` : `${file.relPath}\n${actionHint}`
             rows.push(
               h(
                 'div',
@@ -651,11 +667,11 @@ window.__ModuleLoader__.load({
                   className: isSelected ? 'xht-row xht-file-row xht-file-selected' : 'xht-row xht-file-row',
                   style: { paddingLeft: `${14 + depth * 14}px` },
                   onClick: () => setSelectedRelPath(file.relPath),
-                  onDoubleClick: () => void openFileInOS(file, 'file'),
+                  onDoubleClick: () => openFileInEditorOrOS(file),
                   onKeyDown: (e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault()
-                      void openFileInOS(file, 'file')
+                      openFileInEditorOrOS(file)
                     }
                   },
                   title: tip,

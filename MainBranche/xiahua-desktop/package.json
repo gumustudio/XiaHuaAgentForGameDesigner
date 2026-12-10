@@ -5,9 +5,18 @@
   "private": true,
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "build:tables": "node scripts/build-tables-editor.mjs",
+    "postinstall": "node scripts/build-tables-editor.mjs"
   },
   "devDependencies": {
-    "electron": "45.4.1"
+    "electron": "45.4.1",
+    "esbuild": "^0.28.2"
+  },
+  "dependencies": {
+    "@univerjs/preset-sheets-core": "^1.6.3",
+    "@univerjs/preset-sheets-filter": "^1.6.3",
+    "@univerjs/presets": "^1.6.3",
+    "exceljs": "^4.4.0"
   }
 }

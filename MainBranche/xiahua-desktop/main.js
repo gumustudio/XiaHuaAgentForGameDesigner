@@ -3,6 +3,8 @@ const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
 const path = require('path');
+const { pathToFileURL } = require('url');
+const { registerTablesIpc } = require('./tables-backend/ipc-register');
 
 const PROCESS_STARTED_AT = Date.now();
 const DESKTOP_ROOT = __dirname;
@@ -26,6 +28,7 @@ const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const SMOKE_SETTINGS_TAB = parseArgValue('--smoke-settings-tab');
 const SMOKE_SKILLS_PANEL = process.argv.includes('--smoke-skills-panel');
 const SMOKE_SLASH_SKILLS = process.argv.includes('--smoke-slash-skills');
+const SMOKE_TABLES_EDITOR = parseArgValue('--smoke-tables-editor');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
 
 // 单实例锁：再次双击启动脚本时直接秒唤托盘中的既有窗口，零等待不重拉 DSH
@@ -40,6 +43,7 @@ if (!SMOKE_VERIFY_PATH) {
 let mainWindow = null;
 let tray = null;
 let dshChild = null;
+let tablesIpcHandle = null;
 let isQuitting = false;
 let hasShownTrayHint = false;
 let dshState = {
@@ -131,6 +135,11 @@ function stopDshProcess() {
 
 function quitApplicationCompletely() {
   isQuitting = true;
+  try {
+    tablesIpcHandle?.dispose();
+  } catch {
+    // ignore
+  }
   stopDshProcess();
   if (tray) {
     try {
@@ -392,6 +401,11 @@ function createWindow() {
 
 // 抢跑启动：在 app.whenReady() 之前立即并行拉起本地 DSH，与 Chromium 初始化完全重叠
 startManagedDsh();
+tablesIpcHandle = registerTablesIpc({
+  ipcMain,
+  dshHome: DSH_HOME,
+  getMainWindow: () => mainWindow,
+});
 
 app.on('second-instance', () => {
   showMainWindow();
@@ -410,14 +424,16 @@ ipcMain.handle('xiahua:quit-app', () => {
 });
 
 ipcMain.handle('xiahua:get-meta', () => ({
-  version: '2.0.0-m0.4',
-  milestone: 'M0.6 · DeepSeek Harness 原生融合（游戏项目与策划表格设置已迁入）',
+  version: '2.0.0-m1.0',
+  milestone: 'M1 · Univer 官方开源独立表格工作台（只看自己 / 最近打开 / 磁盘感知）',
   mainRoot: MAIN_ROOT,
   dshHome: DSH_HOME,
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
+  webviewPreloadUrl: pathToFileURL(path.join(DESKTOP_ROOT, 'webview-preload.js')).href,
   smokeOpenTables: SMOKE_OPEN_TABLES,
   smokeTablesMode: SMOKE_TABLES_MODE,
+  smokeTablesEditor: SMOKE_TABLES_EDITOR,
   smokeNewChat: SMOKE_NEW_CHAT,
   smokeSettingsTab: SMOKE_SETTINGS_TAB,
   smokeSkillsPanel: SMOKE_SKILLS_PANEL,

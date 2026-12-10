@@ -11,6 +11,8 @@
 # 依赖与构建缓存
 node_modules/
 **/node_modules/
+MainBranche/xiahua-desktop/renderer/tables-editor.bundle.js
+MainBranche/xiahua-desktop/renderer/tables-editor.bundle.css
 
 # 日志与系统临时文件
 *.log
