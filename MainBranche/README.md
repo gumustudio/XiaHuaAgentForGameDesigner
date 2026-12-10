@@ -1,17 +1,31 @@
 # XiaHuaForGameDesigner V2 (`MainBranche`)
 
-基于 **DeepSeek Harness (`dsh`)** 的虾滑 V2 最小可运行底座（当前里程碑：**M0**）。
+基于 **DeepSeek Harness (`dsh`)** 的虾滑 V2 最小可运行底座（当前里程碑：**M0.5 · Electron 桌面壳 + DSH 主会话内嵌**）。
 
 ## 目录说明
 
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
 - `xiahua/cordis.patch.yml`：虾滑 V2 的插件与模型覆盖配置（挂载智谱 Coding Plan `glm-5.3-flash` 并设为默认模型，挂入虾滑最小验证插件）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
+- `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（还原原版顶部三段栏 + 左侧导航/会话 + 中央 DeepSeek Harness 实时主对话 + 右侧可折叠表格面板结构，非会话功能以结构占位呈现）。
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。
 - `.dsh-home/`（本地 gitignored）：隔离存放虾滑 V2 自己的会话历史、设置与凭据状态，不污染全局用户目录。
-- `start-web.bat` / `start-web.ps1`：一键启动脚本。
+- `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（自动拉起并托管本地 `dsh web`）。
+- `start-web.bat` / `start-web.ps1`：一键启动独立 Web 调试界面。
 
 ## 快速启动
+
+### 方式一：Electron 桌面端（推荐）
+
+双击 `start-desktop.bat`，或在终端执行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\start-desktop.ps1
+```
+
+首次运行会自动在 `xiahua-desktop/` 安装 Electron，启动后自动托管本地 `dsh`（默认端口 `3081`，占用时自动分配空闲端口）并将主会话区接入 DeepSeek Harness，关闭窗口时自动回收子进程树。
+
+### 方式二：独立本地 Web 界面
 
 双击 `start-web.bat`，或在终端执行：
 

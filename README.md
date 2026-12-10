@@ -9,7 +9,9 @@
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由与插件挂载）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
-  - `start-web.bat` / `start-web.ps1`：一键启动本地 Web 对话界面
+  - `xiahua-desktop/`：M0.5 Electron 桌面壳（还原虾滑三栏界面结构，主会话内嵌 DeepSeek Harness）
+  - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
+  - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面
 
 ## 快速开始（M0 基线）
 
@@ -29,11 +31,37 @@ cd ..
 copy .env.example .env
 # 编辑 .env 填入 ZAI_CODING_CN_API_KEY
 
-# 4. 启动本地 Web 对话界面
+# 4. 启动虾滑 V2 Electron 桌面端（推荐，首次会自动安装 Electron）
+.\start-desktop.bat
+
+# 或仅启动独立本地 Web 对话界面
 .\start-web.bat
 ```
 
-## 迭代与回退约定
+## 开发规范与架构约束（Vibe Coding 指导原则）
 
-- 每个小步迁移完成后，先在本地做一次粒度清晰的 Conventional Commit（如 `feat(m1): ...`），确保每一步都可随时安全 `git reset` / `git revert` 回退。
-- 真实 API Key 与 `.dsh-home/` 运行态已通过 `.gitignore` 严格隔离，严禁提交到仓库。
+> 每次开启新任务或新增模块前，须先遵守以下约束，确保项目长期可维护、可热插拔且易于定位问题。
+
+1. **上游零魔改（只读禁区）**
+   - 严禁修改 `MainBranche/deepseek-harness/` 内任何源码；
+   - 所有后端能力均以独立插件放于 `xiahua/plugins/`，通过 `xiahua/cordis.patch.yml` 挂载。
+2. **薄壳 + 竖切模块（强物理隔离）**
+   - 桌面端保持「极薄的壳（窗口、导航、模块注册表）+ 独立业务模块（对话、Univer 表格、流程图、浏览器等）」；
+   - **禁止跨模块互相引用内部文件**，模块间通信统一经由壳提供的事件总线；
+   - 单文件原则上不超过 **400~500 行**，超限即按职责拆分。
+3. **热插拔标准与“拔线测试”**
+   - 前端模块统一在注册表声明标准生命周期（挂载 / 激活 / 隐藏 / 卸载 / 自检），后端插件统一在 `cordis.patch.yml` 声明；
+   - **验收标准**：在清单中注释掉任意非核心模块后，主程序仍能正常启动与对话，不得白屏或报错。
+4. **唯一通信契约与显性报错（禁止静默吞错）**
+   - Electron 前后端（IPC）的频道名与数据格式集中定义于唯一契约文件，并做基础参数校验；
+   - **严禁空 `try / catch` 静默吞错**；模块边界及插件错误必须携带 `[模块名]` 标签记录，并在界面状态/诊断面板中暴露（模块健康灯 + 最近错误日志）。
+5. **表格数据安全唯一闸门**
+   - 所有对用户本地 Excel / 配置表的落盘写入（含 Univer 与 AI 工具），必须走统一的「表格读写网关」：**修改前自动快照备份 → 临时文件原子替换 → 写后完整性校验**；
+   - 严禁各模块散落直接覆写用户原表。
+6. **性能与进程解耦**
+   - 重度模块（如 Univer、内置浏览器）按需懒加载，并与对话界面做好视图/进程隔离；
+   - 大表格解析、读写与重计算全部放在后台进程（DSH / Worker），严禁阻塞界面主线程。
+7. **迭代、冒烟自检与安全回退**
+   - **小步验证提交**：每个小步完成后，跑通存量冒烟自检（启动不白屏、核心链路畅通、表格数据无损）再做一次粒度清晰的本地 Conventional Commit（如 `feat(m1): ...`），确保每步可随时 `git reset` / `git revert`；
+   - **两轮止损**：同一 Bug 连续修复 2 轮仍越改越乱时，立即回退到上一个干净 commit 重新设计，不在烂代码上继续打补丁；
+   - **密钥隔离**：`.env`（真实 API Key）与 `.dsh-home/` 运行态已由 `.gitignore` 隔离，严禁提交到仓库，提交前须检查暂存区。

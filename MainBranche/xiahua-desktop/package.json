@@ -1,0 +1,13 @@
+{
+  "name": "xiahua-desktop-v2",
+  "version": "2.0.0-m0.1",
+  "description": "虾滑 V2 Electron 桌面壳（还原虾滑界面结构，主会话集成 DeepSeek Harness）",
+  "private": true,
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "devDependencies": {
+    "electron": "45.4.1"
+  }
+}
