@@ -23,6 +23,8 @@ const SMOKE_VERIFY_PATH = parseArgValue('--smoke-verify');
 const SMOKE_OPEN_TABLES = process.argv.includes('--smoke-open-tables');
 const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const SMOKE_SETTINGS_TAB = parseArgValue('--smoke-settings-tab');
+const SMOKE_SKILLS_PANEL = process.argv.includes('--smoke-skills-panel');
+const SMOKE_SLASH_SKILLS = process.argv.includes('--smoke-slash-skills');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
 
 // 单实例锁：再次双击启动脚本时直接秒唤托盘中的既有窗口，零等待不重拉 DSH
@@ -416,6 +418,8 @@ ipcMain.handle('xiahua:get-meta', () => ({
   smokeOpenTables: SMOKE_OPEN_TABLES,
   smokeNewChat: SMOKE_NEW_CHAT,
   smokeSettingsTab: SMOKE_SETTINGS_TAB,
+  smokeSkillsPanel: SMOKE_SKILLS_PANEL,
+  smokeSlashSkills: SMOKE_SLASH_SKILLS,
 }));
 
 ipcMain.handle('xiahua:open-external', async (_event, targetUrl) => {

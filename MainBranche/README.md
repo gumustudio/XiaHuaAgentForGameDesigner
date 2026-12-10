@@ -11,6 +11,7 @@
 - `xiahua/plugins/xiahua-brand/`：虾滑 V2 原生品牌插件，移除侧栏与欢迎页两处 Logo（左上角仅保留纯文字「虾滑」），配合 `cordis.patch.yml` 关闭 DeepSeek 原有品牌、登录、意见反馈与消息点踩入口。
 - `xiahua/plugins/xiahua-designer-context/`：虾滑 V2 策划上下文注入插件（挂载于 `虾滑策划模式` 预设作用域内，通过 `ctx.systemPrompt.context()` 动态读取 `ctx.xiahuaSettings` 活跃项目环境并注入运行时上下文快照）。
 - `xiahua/plugins/xiahua-settings/`：虾滑 V2 原生设置双端插件（`dsh.client`），在 DeepSeek Harness 原生设置面板内注入「游戏项目」（多项目环境 Profile 新建/切换/改名/覆盖/删除 + 表格/项目根/流程图核心目录）与「策划表格」（快搜预热与索引 + 表格简洁模式）两个页签，配置以原子写入方式保存在 gitignored 的 `.dsh-home/xiahua-settings.json`，并通过 `ctx.provide('xiahuaSettings', ...)` 供后续业务插件共享。
+- `xiahua/plugins/xiahua-skill-manager/`：虾滑 V2 原生技能管理双端插件（`dsh.client`），注册 `xiahua-skills` 自定义 Skill Provider 统一接管只读内置目录 `xiahua/skills/` 与可写用户目录 `.dsh-home/xiahua-skills/`，状态原子持久化于 `.dsh-home/xiahua-skills-state.json`，提供受鉴权的 `/xiahua/skills/*` 接口（含零依赖防路径穿越 ZIP 导入、安全/依赖校验与在线编辑），通过 `sidebar.panellist` 原生融入左侧边栏「技能」页，启停/编辑/导入均零重启热生效至模型目录与聊天框 `/` 补全。
 - `xiahua/plugins/xiahua-tables/`：虾滑 V2 原生 DSH 双端插件（`dsh.client`），将「表格文件」管理树直接注册进 DeepSeek Harness 右侧边栏（支持 ripgrep 极速检索工作区 Excel/CSV、目录折叠、关键词过滤、一键复制路径与点击预览，在桌面端和独立 Web 端均原生可用）。
 - `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（1:1 对齐 DSH 视觉与深浅主题；已移除外层冗余侧栏与左上角旧设置按钮，顶栏「当前配置」实时展示当前活跃环境并直达 DSH 原生「游戏项目」设置页）。
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。

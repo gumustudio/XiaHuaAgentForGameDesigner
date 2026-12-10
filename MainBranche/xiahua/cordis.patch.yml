@@ -100,6 +100,10 @@
     - id: xiahua-settings
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-settings/index.ts'
 
+    # 虾滑 V2 原生技能管理插件（双层技能目录、状态持久化、安全校验/ZIP 导入、热刷新，原生融入左侧边栏）
+    - id: xiahua-skill-manager
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-skill-manager/index.ts'
+
     # 虾滑 V2 默认游戏策划预设（保留原生 standard/ptc/minimal/cordis 四个模式不变）
     - id: preset-xiahua-designer
       name: '@deepseek-ai/dsh-agent-preset'
@@ -163,12 +167,13 @@
             name: '@deepseek-ai/dsh-tool-jobs'
           - id: tool-schedule
             name: '@deepseek-ai/dsh-tool-schedule'
+          # 虾滑技能目录已由 xiahua-skill-manager 的自定义 Provider 统一接管（含启停/仅手动状态与热刷新）；
+          # 此处保留空扫描配置以隔离个人 ~/.agents/skills 与 dsh-doc，同时全局层 skill-office 正常保留可用。
           - id: skill-filesystem
             name: '@deepseek-ai/dsh-skill-filesystem'
             config:
               includeDefaultRoots: false
-              customSkillDirs:
-                - 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/skills'
+              customSkillDirs: []
           - id: tool-skill
             name: '@deepseek-ai/dsh-tool-skill'
           - id: command-goal

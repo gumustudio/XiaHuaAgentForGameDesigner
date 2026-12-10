@@ -60,6 +60,8 @@
     smokeOpenTables: false,
     smokeNewChat: false,
     smokeSettingsTab: '',
+    smokeSkillsPanel: false,
+    smokeSlashSkills: false,
   };
   let loadedDshUrl = '';
   let webviewNotifiedReady = false;
@@ -290,7 +292,133 @@
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
       startDshSync();
-      if (appMeta.smokeSettingsTab) {
+      if (appMeta.smokeSkillsPanel) {
+        const pollSkills = (attemptsLeft) => {
+          invokeDshTablesBridge(`(() => {
+            const kb = window.__XIAHUA_SKILLS_BRIDGE__;
+            if (!kb) return { ok: false, reason: 'waiting-skills-bridge' };
+            if (!document.querySelector('.xhk-page')) {
+              kb.openPanel();
+              return { ok: false, reason: 'opening-skills-panel' };
+            }
+            const snap = kb.getSnapshot();
+            if (!snap || !snap.loaded) return { ok: false, reason: 'loading-skills' };
+            const sidebarButtons = Array.from(document.querySelectorAll('aside button, nav button'))
+              .map((b) => (b.textContent || '').trim())
+              .filter(Boolean);
+            return { ok: true, summary: snap.summary, nativeSkills: snap.nativeSkills, sidebarHasSkill: sidebarButtons.includes('技能') };
+          })()`).then((res) => {
+            if (res?.ok) {
+              console.log('[SMOKE_SKILLS_PANEL]', JSON.stringify(res));
+              if (!webviewNotifiedReady) {
+                webviewNotifiedReady = true;
+                api?.notifyWebviewReady();
+              }
+              return;
+            }
+            if (attemptsLeft > 0) {
+              setTimeout(() => pollSkills(attemptsLeft - 1), 350);
+            } else if (!webviewNotifiedReady) {
+              console.log('[SMOKE_SKILLS_TIMEOUT]', JSON.stringify(res));
+              webviewNotifiedReady = true;
+              api?.notifyWebviewReady();
+            }
+          });
+        };
+        setTimeout(() => pollSkills(40), 900);
+      } else if (appMeta.smokeSlashSkills) {
+        // 实机端到端验证：新建测试技能 -> 聊天框输入 / 立刻出现 -> 停用 -> 聊天框输入 / 立刻消失（零重启）
+        const runSlashLoop = async () => {
+          const waitForBridge = async (retries = 35) => {
+            for (let i = 0; i < retries; i++) {
+              const r = await invokeDshTablesBridge(`Boolean(window.__XIAHUA_SKILLS_BRIDGE__)`);
+              if (r === true) return true;
+              await new Promise((res) => setTimeout(res, 300));
+            }
+            return false;
+          };
+          const ok = await waitForBridge();
+          if (!ok) {
+            console.log('[SMOKE_SLASH_RESULT]', JSON.stringify({ ok: false, reason: 'bridge-missing' }));
+            if (!webviewNotifiedReady) { webviewNotifiedReady = true; api?.notifyWebviewReady(); }
+            return;
+          }
+          const result = await invokeDshTablesBridge(`(async () => {
+            const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+            const post = (p, body) => fetch('/xiahua/skills/' + p, {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify(body),
+            }).then((r) => r.json());
+
+            const newBtn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').includes('新会话'));
+            if (newBtn) newBtn.click();
+            await sleep(800);
+
+            const testName = 'smoke-hot-skill';
+            await post('delete', { id: 'user:' + testName }).catch(() => {});
+            await sleep(300);
+
+            const openSlashAndRead = async (clearAfter = true) => {
+              const ed = document.querySelector('[contenteditable="true"]');
+              if (!ed) return [];
+              ed.focus();
+              document.execCommand('insertText', false, '/');
+              await sleep(950);
+              const items = Array.from(document.querySelectorAll('[role="listbox"] [role="option"]'))
+                .map((el) => (el.textContent || '').trim())
+                .filter(Boolean);
+              if (clearAfter) {
+                ed.focus();
+                ed.dispatchEvent(new InputEvent('beforeinput', { inputType: 'deleteContentBackward', bubbles: true, cancelable: true }));
+                await sleep(300);
+              }
+              return items;
+            };
+
+            // 1. 新建自定义技能 -> 同会话按 '/' 立即出现 smoke-hot-skill 与 office
+            const created = await post('create', {
+              name: testName,
+              description: '热刷新实时验证技能',
+              modelInvocable: true,
+            });
+            await sleep(750);
+            const afterCreate = await openSlashAndRead(true);
+
+            // 2. 停用自定义技能（零重启、不换会话）-> 同会话按 '/' 立即消失，office 保持存在
+            const toggledOff = await post('toggle', { id: 'user:' + testName, enabled: false });
+            await sleep(750);
+            const afterDisable = await openSlashAndRead(true);
+
+            // 3. 重新启用并展开 '/' 菜单供截图取证
+            await post('toggle', { id: 'user:' + testName, enabled: true });
+            await sleep(750);
+            const afterReenable = await openSlashAndRead(false);
+
+            return {
+              ok: true,
+              createdOk: Boolean(created.ok),
+              afterCreateCount: afterCreate.length,
+              afterCreateHasSkill: afterCreate.some((t) => t.includes(testName)),
+              afterCreateHasOffice: afterCreate.some((t) => t.includes('office')),
+              toggledOffOk: Boolean(toggledOff.ok),
+              afterDisableCount: afterDisable.length,
+              afterDisableHasSkill: afterDisable.some((t) => t.includes(testName)),
+              afterDisableHasOffice: afterDisable.some((t) => t.includes('office')),
+              afterReenableCount: afterReenable.length,
+              afterReenableHasSkill: afterReenable.some((t) => t.includes(testName)),
+              afterReenableHasOffice: afterReenable.some((t) => t.includes('office')),
+            };
+          })()`);
+          console.log('[SMOKE_SLASH_RESULT]', JSON.stringify(result));
+          if (!webviewNotifiedReady) {
+            webviewNotifiedReady = true;
+            api?.notifyWebviewReady();
+          }
+        };
+        setTimeout(() => { void runSlashLoop(); }, 1000);
+      } else if (appMeta.smokeSettingsTab) {
         const targetTab = JSON.stringify(String(appMeta.smokeSettingsTab));
         const pollSettings = (attemptsLeft) => {
           invokeDshTablesBridge(`(() => {

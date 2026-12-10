@@ -1,0 +1,21 @@
+{
+  "name": "xiahua-skill-manager",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 原生技能管理插件（双目录技能源、状态持久化、安全校验、ZIP 导入与热刷新，原生融入 DeepSeek Harness 左侧边栏）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}
