@@ -1,0 +1,31 @@
+XiaHuaAgentForGameDesigner（虾滑 V2）— 第三方开源组件声明（NOTICE）
+===================================================================
+
+Copyright (c) 2026 gumustudio
+
+本文件列明本仓库（XiaHuaAgentForGameDesigner）通过 Git Submodule 或包依赖方式引用的
+主要第三方开源项目。根目录 `LICENSE` 中的非商用双轨许可协议**仅适用于 `gumustudio` 原创
+编写的虾滑代码与资源**；下述第三方组件各自保留其原始开源协议及版权归属，不受本仓库
+非商用附加条款限制。
+
+1. DeepSeek Harness (`MainBranche/deepseek-harness`, Git Submodule)
+   - 项目主页：https://github.com/deepseek-ai/deepseek-harness
+   - 开源协议：MIT License
+   - 版权声明：Copyright (c) 2026 DeepSeek
+   - 集成方式：以只读上游子模块引入，零修改其上游源码。
+
+2. Univer (`@univerjs/presets`, `@univerjs/preset-sheets-core`, `@univerjs/preset-sheets-filter`)
+   - 项目主页：https://github.com/dream-num/univer
+   - 开源协议：Apache-2.0 License
+   - 用途：虾滑 V2 独立表格工作台（仅使用纯开源 Preset，未包含商业 Pro 组件）。
+
+3. React Flow (`@xyflow/react`) & Dagre (`@dagrejs/dagre`)
+   - 项目主页：https://github.com/xyflow/xyflow / https://github.com/dagrejs/dagre
+   - 开源协议：MIT License
+   - 用途：虾滑 V2 通用策划流程图与状态机设计插件（`xiahua-flowchart`）。
+
+4. Electron (`electron`) & SheetJS / ExcelJS 等 Node 侧表格读写开源库
+   - 开源协议：各自遵循其官方开源协议（MIT / Apache-2.0 等）。
+
+5. 可选预置社区插件（运行态安装于本地 `.dsh-home/profiles/web/`，不纳入本仓库源码）
+   - `dsh-mermaid`、`dsh-smart-charts` 等社区插件遵循其各自作者的开源协议。

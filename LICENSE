@@ -1,0 +1,139 @@
+XiaHuaAgentForGameDesigner Non-Commercial & Attribution Source-Available License
+虾滑（XiaHuaAgentForGameDesigner）非商用署名半开源许可协议（双轨授权）
+
+Copyright (c) 2026 gumustudio. All Rights Reserved.
+版权所有 (c) 2026 gumustudio。保留所有权利。
+
+===============================================================================
+中文协议正文（具有同等法律与解释效力）
+===============================================================================
+
+本项目采用「非商用源可用 + 商业付费授权」双轨许可模式（Dual License）。
+使用、复制、修改、合并、发布或分发本仓库中由 gumustudio 原创编写的代码、插件、技能包、
+桌面端壳层及文档（统称“本软件”），即表示您同意遵守以下全部条款：
+
+一、允许的使用范围（免费 · 非商业用途）
+在同时满足“第二条（强制署名与同协议延续）”的前提下，您可免费将本软件用于：
+1. 个人学习、技术研究、教学演示与非营利性评估测试；
+2. 个人非盈利独立项目或开源社区非商业项目的使用与二次开发；
+3. 基于本软件进行修改、扩展、重构，并以**开源形式**公开发布您的衍生作品。
+
+二、二次开发与开源分发的强制义务（署名 + 相同非商用限制）
+如果您基于本软件进行修改、二次开发，或发布衍生开源项目（包括但不限于 Fork、集成插件、
+重构衍生版），您**必须同时满足**以下所有条件：
+1. **显著保留署名**：在衍生项目的仓库主页（README）、软件「关于/说明」界面、分发包及
+   源代码头部中，清晰保留原作者署名 `gumustudio`、原项目名称 `XiaHuaAgentForGameDesigner（虾滑）`
+   以及原始仓库链接 `https://github.com/gumustudio/XiaHuaAgentForGameDesigner`；
+2. **保留本协议与第三方声明**：完整保留本 `LICENSE` 文件与 `NOTICE` 第三方开源致谢文件，
+   不得删除、遮挡或篡改原始版权声明；
+3. **相同方式共享（防止绕过非商用限制）**：您基于本软件修改或衍生的开源作品，**必须继续
+   沿用本协议或包含同等“署名 + 严禁未经授权商用”限制的许可条款**，不得通过二次开发将
+   本软件改签为 MIT / Apache-2.0 / BSD 等宽松商用协议以绕过本协议的商业使用限制；
+4. **明确标注修改说明**：如对原代码进行了实质修改，须在衍生项目中明确说明您所做的改动，
+   不得冒用原作者或官方名义进行宣传、背书。
+
+三、禁止的商业用途（商用须先付费协商授权）
+未经版权方 `gumustudio` 事先书面商业授权与付费协议，**任何个人、公司、工作室、机构或组织
+均不得将本软件或其衍生作品用于任何直接或间接的商业用途**，包括但不限于：
+1. **企业与商业团队生产使用**：商业公司、游戏研发工作室、外包团队或营利性组织将本软件
+   部署于内部或外部，用于商业游戏/商业软件项目的研发、配表、测试或生产流水线；
+2. **直接或间接变现分发**：出售、出租、转授权本软件或其衍生版本；将本软件打包为付费软件、
+   付费插件、付费课程附带工具或 SaaS / 云端托管付费服务对外提供；
+3. **集成入商业产品**：将本软件的全部或核心部分集成至闭源商业产品、商业引擎工具链、
+   企业内部商业平台或商业化 AI Agent 产品中；
+4. **去除标识与品牌替换后商用**：删除或替换本软件标识、版权声明后用于商业交付或客户项目。
+
+四、商业授权获取方式
+如需将本软件用于上述任何商业场景（包括游戏工作室/公司团队内部部署、商业项目生产使用、
+二次开发闭源商用、定制化技术支持等），请先联系版权方协商并获取正式书面商业授权：
+- GitHub 主页 / Issue 通道：https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues
+- 商务邮箱（待作者补充）：<请替换为您的商务邮箱>
+- 微信联系（待作者补充）：<请替换为您的微信号或二维码说明>
+
+五、第三方开源组件声明（不改变上游协议）
+本协议仅适用于本仓库中由 `gumustudio` 原创的虾滑代码与配置（如 `MainBranche/xiahua/`、
+`MainBranche/xiahua-desktop/`、文档与脚本等）。本仓库以 Git Submodule 或依赖方式引用的
+第三方开源项目各自保留其原始开源协议，详见根目录 `NOTICE` 文件，包括但不限于：
+- DeepSeek Harness (`MainBranche/deepseek-harness`) — MIT License, Copyright (c) 2026 DeepSeek
+- Univer (`@univerjs/*`) — Apache-2.0 License
+- React Flow (`@xyflow/react`) / Dagre (`@dagrejs/dagre`) — MIT License
+
+六、免责声明
+本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保（包括但不限于适销性、特定用途
+适用性及不侵权担保）。在任何情况下，版权方均不对因使用或无法使用本软件（包括修改本地
+游戏配置表等操作）所导致的任何直接、间接、偶发、特殊或衍生损害承担责任。
+
+===============================================================================
+English Version (Source-Available Non-Commercial & Attribution License)
+===============================================================================
+
+This repository is dual-licensed under a **Non-Commercial Source-Available
+License** and a **Commercial License**. By using, copying, modifying, merging,
+publishing, or distributing the original code, plugins, skills, desktop shell,
+and documentation authored by `gumustudio` in this repository (the "Software"),
+you agree to the following terms:
+
+1. Permitted Non-Commercial Use
+   Subject to Section 2 (Mandatory Attribution & Share-Alike Restriction), you
+   are granted a free, non-exclusive, revocable license to use, copy, modify,
+   and distribute the Software strictly for:
+   (a) Personal learning, academic research, evaluation, and non-profit testing;
+   (b) Personal non-profit indie projects or non-commercial open-source projects;
+   (c) Creating and publishing open-source derivative works based on the Software.
+
+2. Mandatory Attribution & Derivative Open-Source Obligations
+   If you modify the Software or publish any derivative open-source project
+   based on it, you MUST:
+   (a) Provide clear and prominent attribution to the original author
+       `gumustudio`, the original project name `XiaHuaAgentForGameDesigner (虾滑)`,
+       and a clickable link to `https://github.com/gumustudio/XiaHuaAgentForGameDesigner`
+       in your README, UI About/Credits section, distribution packages, and
+       preserved copyright headers;
+   (b) Retain this `LICENSE` file and the `NOTICE` file intact without removing
+       or obscuring any copyright or third-party notices;
+   (c) Distribute your derivative open-source project under this same License
+       (or terms containing equivalent mandatory attribution and strict
+       non-commercial restrictions) — you may NOT re-license derivative works
+       under permissive commercial licenses (such as MIT/Apache-2.0/BSD) to
+       circumvent the commercial restriction;
+   (d) Clearly state significant changes made to the Software and refrain from
+       implying endorsement by `gumustudio`.
+
+3. Prohibited Commercial Use (Paid Commercial License Required)
+   Without a prior written paid Commercial License agreement with `gumustudio`,
+   NO individual, company, game studio, agency, or organization may use the
+   Software or any derivative work for any direct or indirect commercial
+   purpose, including but not limited to:
+   (a) Internal or external production use by commercial companies, game studios,
+       outsourcing teams, or for-profit organizations in commercial game or
+       software development workflows;
+   (b) Selling, renting, sublicensing, or offering the Software or derivative
+       works as a paid product, paid plugin, paid course bundle, or hosted
+       SaaS/cloud service;
+   (c) Integrating the Software (in whole or in substantial part) into closed-
+       source commercial products, commercial toolchains, or commercial AI
+       Agent offerings;
+   (d) Rebranding or stripping attribution for commercial delivery or client work.
+
+4. Commercial Licensing & Contact
+   For commercial licensing (studio/enterprise deployment, commercial game
+   production use, closed-source derivatives, or custom support), please
+   negotiate and obtain a commercial license from `gumustudio`:
+   - GitHub Issues: https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues
+   - Commercial Email (TBD by author): <replace-with-your-email>
+   - WeChat (TBD by author): <replace-with-your-wechat>
+
+5. Third-Party Open-Source Components
+   This License governs only the original works created by `gumustudio` in this
+   repository. Third-party open-source software referenced as submodules or
+   dependencies remains under its respective licenses as listed in `NOTICE`
+   (including DeepSeek Harness under MIT, Univer under Apache-2.0, and React
+   Flow / Dagre under MIT).
+
+6. Disclaimer of Warranty & Limitation of Liability
+   THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+   IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+   FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+   COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING
+   FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+   IN THE SOFTWARE.

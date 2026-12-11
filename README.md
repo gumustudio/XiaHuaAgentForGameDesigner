@@ -1,6 +1,12 @@
 # XiaHuaAgentForGameDesigner（虾滑 V2）
 
+[![License](https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution%20(Dual%20License)-orange.svg)](LICENSE)
+[![Commercial Use](https://img.shields.io/badge/Commercial%20Use-Paid%20License%20Required-red.svg)](#开源许可与商业授权license--commercial-use)
+[![Built on DeepSeek Harness](https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20(MIT)-blue.svg)](NOTICE)
+
 面向**游戏策划**的 AI Agent 工作台 V2 重构项目，基于 **DeepSeek Harness (`dsh` / Cordis 微内核)** 构建，采用**小步渐进迁移、插件化挂载、零上游魔改**的演进方式。
+
+> **半开源授权提示**：本项目采用**「非商用源可用 + 商业付费授权」双轨许可**（详见 [LICENSE](LICENSE)）。允许个人学习研究与非商用开源二开（**必须署名 `gumustudio` 且衍生项目须沿用相同非商用限制**）；**任何商业用途及企业/工作室商业项目研发使用均须先付费协商商业授权**。
 
 ## 仓库结构
 
@@ -88,3 +94,34 @@ copy .env.example .env
    - **小步验证提交**：每个小步完成后，跑通存量冒烟自检（启动不白屏、核心链路畅通、表格数据无损）再做一次粒度清晰的本地 Conventional Commit（如 `feat(m1): ...`），确保每步可随时 `git reset` / `git revert`；
    - **两轮止损**：同一 Bug 连续修复 2 轮仍越改越乱时，立即回退到上一个干净 commit 重新设计，不在烂代码上继续打补丁；
    - **密钥隔离**：`.env`（真实 API Key）与 `.dsh-home/` 运行态已由 `.gitignore` 隔离，严禁提交到仓库，提交前须检查暂存区。
+
+---
+
+## 开源许可与商业授权（License & Commercial Use）
+
+Copyright © 2026 **gumustudio**. All Rights Reserved.
+
+本项目（`XiaHuaAgentForGameDesigner / 虾滑`）采用 **「非商用源可用 + 商业付费授权」双轨许可（Dual License）**，完整中英文法律文本请查阅根目录 [LICENSE](LICENSE)，第三方开源组件及上游协议声明请查阅 [NOTICE](NOTICE)。
+
+| 使用场景 | 是否允许 | 要求与说明 |
+|---|---|---|
+| 个人学习、研究、演示、非营利评估 | 允许（免费） | 保留原始版权与许可文件 |
+| 基于本项目二次开发并**开源发布**（非商用） | 允许（免费） | **必须显著署名** `gumustudio` 与原仓库链接；完整保留 `LICENSE` 与 `NOTICE`；**衍生开源项目须继续沿用相同非商用限制**（禁止改签为 MIT/Apache 等商用协议绕过限制） |
+| 商业公司 / 游戏工作室 / 外包团队用于**商业项目研发与生产** | **禁止（需付费授权）** | 即使仅在公司内部用于商业游戏配表、工具链或工作流，也属于商业使用，须先获取书面商业授权 |
+| 出售、转授权、SaaS 托管、集成进闭源/付费商业产品 | **禁止（需付费授权）** | 须先与版权方协商并签署付费商业授权协议 |
+
+### 二次开发开源署名示例
+
+如您基于本项目进行非商用二次开发并开源，请在仓库 `README` 及软件「关于」界面显眼位置保留类似声明：
+
+> 本项目基于 [gumustudio/XiaHuaAgentForGameDesigner（虾滑）](https://github.com/gumustudio/XiaHuaAgentForGameDesigner) 二次开发，遵循原项目「非商用署名半开源许可协议」，仅限非商业用途，商用请联系原版权方 `gumustudio` 获取授权。
+
+### 获取商业授权（Commercial Licensing）
+
+如需将虾滑用于游戏工作室/企业团队生产环境、商业项目配表协作、闭源二次开发或定制功能支持，请通过以下方式联系 `gumustudio` 协商商业授权：
+
+- **GitHub Issue（推荐）**：[提交商业授权咨询 Issue](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md)
+- **商务邮箱**：`<请替换为您的商务邮箱>`
+- **微信联系**：`<请替换为您的微信号或商务联系方式>`
+
+> **第三方开源声明**：本许可仅覆盖本仓库中由 `gumustudio` 原创的虾滑代码与资源；引用的上游子模块与开源依赖（如 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) MIT、[Univer](https://github.com/dream-num/univer) Apache-2.0、[React Flow](https://github.com/xyflow/xyflow) MIT）均保留其各自原始开源协议，详见 [NOTICE](NOTICE)。
