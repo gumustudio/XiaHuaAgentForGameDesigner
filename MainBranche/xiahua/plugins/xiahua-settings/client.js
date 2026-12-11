@@ -1978,6 +1978,7 @@ window.__ModuleLoader__.load({
           models: '模型',
           [SECTION_PROJECT_ID]: '游戏项目',
           [SECTION_TABLES_ID]: '策划表格',
+          'xiahua-about': '关于',
         }
 
         const selectNavByLabel = (label, retriesLeft) => {

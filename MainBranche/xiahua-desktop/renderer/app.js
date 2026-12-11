@@ -530,6 +530,7 @@
               models: '模型',
               'xiahua-game-project': '游戏项目',
               'xiahua-design-tables': '策划表格',
+              'xiahua-about': '关于',
             };
             const expectedLabel = expectedLabelMap[${targetTab}] || '游戏项目';
             const navText = (activeNav?.textContent || '').trim();
@@ -537,7 +538,7 @@
               sb.openSettingsTab(${targetTab});
               return { ok: false, reason: 'switching-tab', navText };
             }
-            const loaded = !modal.querySelector('.xhs-loading') && !(modal.textContent || '').includes('正在只读检测老版虾滑');
+            const loaded = !modal.querySelector('.xhs-loading, .xha-loading') && !(modal.textContent || '').includes('正在只读检测老版虾滑');
             if (!loaded) return { ok: false, reason: 'loading-settings-data' };
             if (${targetTab} === 'models') {
               const hasContent = Boolean(modal.querySelector('ul li, [class*="addButton"], [class*="error"]'));
