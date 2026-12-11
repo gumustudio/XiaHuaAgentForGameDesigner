@@ -404,6 +404,7 @@ window.__ModuleLoader__.load({
 
         const [excelFolder, setExcelFolder] = useState('')
         const [projectFolder, setProjectFolder] = useState('')
+        const [knowledgeFolder, setKnowledgeFolder] = useState('')
         const [busy, setBusy] = useState(false)
         const [pickingField, setPickingField] = useState('')
         const [feedback, setFeedback] = useState({ kind: '', text: '' })
@@ -436,6 +437,7 @@ window.__ModuleLoader__.load({
           if (!profile) return
           setExcelFolder(profile.excelFolder || '')
           setProjectFolder(profile.projectFolder || '')
+          setKnowledgeFolder(profile.knowledgeFolder || '')
           setProbeResult(null)
         }, [profile?.id, profile?.updatedAt])
 
@@ -447,6 +449,7 @@ window.__ModuleLoader__.load({
           profile && (
             excelFolder.trim() !== (profile.excelFolder || '')
             || projectFolder.trim() !== (profile.projectFolder || '')
+            || knowledgeFolder.trim() !== (profile.knowledgeFolder || '')
           ),
         )
 
@@ -512,6 +515,7 @@ window.__ModuleLoader__.load({
               source: {
                 excelFolder: excelFolder.trim(),
                 projectFolder: projectFolder.trim(),
+                knowledgeFolder: knowledgeFolder.trim(),
                 engineType: profile?.engineType || 'auto',
                 quickSearchWarmup: profile?.quickSearchWarmup,
                 simpleMode: profile?.simpleMode,
@@ -550,6 +554,7 @@ window.__ModuleLoader__.load({
               patch: {
                 excelFolder: excelFolder.trim(),
                 projectFolder: projectFolder.trim(),
+                knowledgeFolder: knowledgeFolder.trim(),
               },
             })
             void store.scanTables(excelFolder.trim())
@@ -568,6 +573,7 @@ window.__ModuleLoader__.load({
             if (res && !res.canceled && res.path) {
               if (field === 'excel') setExcelFolder(res.path)
               if (field === 'project') setProjectFolder(res.path)
+              if (field === 'knowledge') setKnowledgeFolder(res.path)
             } else if (res?.error) {
               notify('err', res.error)
             }
@@ -1002,6 +1008,36 @@ window.__ModuleLoader__.load({
                     disabled: Boolean(pickingField),
                     onClick: () => handlePickDir('project', '选择项目根目录（可选）', projectFolder),
                   }, pickingField === 'project' ? '选择中…' : '浏览'),
+                ),
+              ),
+
+              // 行 4：分支策划文档目录（知识库挂载，可选）+ 底部保存动作
+              h(
+                'div',
+                { className: 'xhs-block xhs-divided' },
+                h(
+                  'div',
+                  { className: 'xhs-label-line' },
+                  renderDirDot(knowledgeFolder, snap.dirStatus?.knowledgeExists),
+                  h('label', { className: 'xhs-field-label' }, '项目文档目录'),
+                  h(InfoTip, { text: '可选：挂载到左侧「知识库」并随分支自动切换，索引缓存仅写入系统用户目录，不污染工程仓库。' }),
+                ),
+                h(
+                  'div',
+                  { className: 'xhs-path-row' },
+                  h('input', {
+                    type: 'text',
+                    className: 'xhs-input',
+                    placeholder: 'D:\\Projects\\MyGame\\Docs\\Design（可选）',
+                    value: knowledgeFolder,
+                    onChange: (e) => setKnowledgeFolder(e.target.value),
+                  }),
+                  h('button', {
+                    type: 'button',
+                    className: 'xhs-btn',
+                    disabled: Boolean(pickingField),
+                    onClick: () => handlePickDir('knowledge', '选择当前分支项目策划文档目录（可选）', knowledgeFolder),
+                  }, pickingField === 'knowledge' ? '选择中…' : '浏览'),
                 ),
                 dirDirty
                   ? h(

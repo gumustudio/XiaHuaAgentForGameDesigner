@@ -359,6 +359,13 @@ function stageXiaHuaAssets(xiahuaOut) {
     recursive: true,
     filter: (s) => path.basename(s) !== '.gitkeep',
   });
+  const builtinKbSrc = path.join(XIAHUA_SRC, 'knowledge');
+  if (fs.existsSync(builtinKbSrc)) {
+    fs.cpSync(builtinKbSrc, path.join(xiahuaOut, 'knowledge'), {
+      recursive: true,
+      filter: (s) => path.basename(s) !== '.gitkeep',
+    });
+  }
   fs.cpSync(path.join(XIAHUA_SRC, 'plugins'), path.join(xiahuaOut, 'plugins'), {
     recursive: true,
     filter: (s) => {
@@ -523,6 +530,7 @@ exports.default = async function afterPack(context) {
     path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-auto-review', 'docs', 'DETAIL.zh.md'),
     path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-speech-to-text-sensevoice', 'package.json'),
     path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs'),
+    path.join(resourcesDir, 'xiahua', 'knowledge', '01-虾滑工作台指南', '功能总览与改表协作.md'),
   ];
   for (const probe of requiredProbes) {
     if (!fs.existsSync(probe)) throw new Error('[afterPack] missing critical runtime asset: ' + probe);

@@ -1,0 +1,22 @@
+{
+  "name": "xiahua-knowledge",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 可视化文件夹知识库与三级渐进式披露（Progressive Disclosure）插件",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./preset": "./preset-context.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}

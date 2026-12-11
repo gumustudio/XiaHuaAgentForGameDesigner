@@ -52,6 +52,7 @@ export interface XiaHuaProfile {
   name: string
   excelFolder: string
   projectFolder: string
+  knowledgeFolder: string
   engineType: XiaHuaEngineType
   quickSearchWarmup: QuickSearchWarmupConfig
   simpleMode: SimpleModeConfig
@@ -163,6 +164,7 @@ function normalizeProfile(raw: any, index: number): XiaHuaProfile {
     name: profileName,
     excelFolder: normalizePath(raw?.excelFolder),
     projectFolder: normalizePath(raw?.projectFolder),
+    knowledgeFolder: normalizePath(raw?.knowledgeFolder),
     engineType: normalizeEngineType(raw?.engineType),
     quickSearchWarmup: normalizeWarmup(raw?.quickSearchWarmup),
     simpleMode: normalizeSimpleMode(raw?.simpleMode),
@@ -176,6 +178,7 @@ function createDefaultProfile(profileName = '默认环境'): XiaHuaProfile {
     name: profileName,
     excelFolder: '',
     projectFolder: '',
+    knowledgeFolder: '',
     engineType: 'auto',
     quickSearchWarmup: { ...DEFAULT_WARMUP, selectedFiles: [] },
     simpleMode: {
@@ -402,11 +405,18 @@ export function apply(ctx: any): void {
       dirStatus: {
         excelExists: dirExists(activeProfile.excelFolder),
         projectExists: dirExists(activeProfile.projectFolder),
+        knowledgeExists: dirExists(activeProfile.knowledgeFolder),
       },
     }
   }
 
+  const changeListeners = new Set<(active: XiaHuaProfile, full: XiaHuaSettingsData) => void>()
+
   const broadcastSnapshot = () => {
+    const active = getActiveProfile()
+    for (const fn of [...changeListeners]) {
+      try { fn(active, state) } catch { /* ignore listener errors */ }
+    }
     if (sseClients.size === 0) return
     const line = `data: ${JSON.stringify({ type: 'snapshot', ...buildSnapshot() })}\n\n`
     for (const client of [...sseClients]) {
@@ -434,9 +444,26 @@ export function apply(ctx: any): void {
   }
 
   // 暴露宿主服务给后续 M1/M2 插件使用（通过 Cordis 标准 ctx.provide 注册，卸载时自动回收）
+  const setProfileKnowledgeFolder = (folderPath: string, profileId?: string): XiaHuaProfile => {
+    const targetId = cleanString(profileId) || state.activeProfileId
+    const cleaned = normalizePath(folderPath)
+    const profiles = state.profiles.map((p) =>
+      p.id === targetId ? { ...p, knowledgeFolder: cleaned, updatedAt: new Date().toISOString() } : p,
+    )
+    saveData({ ...state, profiles })
+    broadcastSnapshot()
+    return getActiveProfile()
+  }
+
   const service = {
     getSettings: () => state,
     getActiveProfile,
+    setProfileKnowledgeFolder,
+    pickDirectory: (title?: string, initialPath?: string) => pickDirectoryNative(cleanString(title), cleanString(initialPath)),
+    subscribe: (listener: (active: XiaHuaProfile, full: XiaHuaSettingsData) => void) => {
+      changeListeners.add(listener)
+      return () => { changeListeners.delete(listener) }
+    },
     getManagedWorkspaces: () => workspaceSync.getManagedWorkspaces(),
     reconcileWorkspaces: () => workspaceSync.reconcile(state),
     storagePath,
@@ -547,6 +574,7 @@ export function apply(ctx: any): void {
           name: newName,
           excelFolder: normalizePath(body?.excelFolder ?? (copyFromCurrent ? current.excelFolder : '')),
           projectFolder: normalizePath(body?.projectFolder ?? (copyFromCurrent ? current.projectFolder : '')),
+          knowledgeFolder: normalizePath(body?.knowledgeFolder ?? (copyFromCurrent ? current.knowledgeFolder : '')),
           engineType: normalizeEngineType(body?.engineType ?? (copyFromCurrent ? current.engineType : 'auto')),
           quickSearchWarmup: copyFromCurrent
             ? normalizeWarmup({ ...current.quickSearchWarmup, lastRefreshedAt: '', lastIndexedCount: 0 })
@@ -615,6 +643,7 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: patch.excelFolder !== undefined ? normalizePath(patch.excelFolder) : target.excelFolder,
           projectFolder: patch.projectFolder !== undefined ? normalizePath(patch.projectFolder) : target.projectFolder,
+          knowledgeFolder: patch.knowledgeFolder !== undefined ? normalizePath(patch.knowledgeFolder) : target.knowledgeFolder,
           engineType: patch.engineType !== undefined ? normalizeEngineType(patch.engineType) : target.engineType,
           quickSearchWarmup: patch.quickSearchWarmup !== undefined
             ? normalizeWarmup({ ...target.quickSearchWarmup, ...patch.quickSearchWarmup })
@@ -644,6 +673,7 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: normalizePath(src.excelFolder ?? target.excelFolder),
           projectFolder: normalizePath(src.projectFolder ?? target.projectFolder),
+          knowledgeFolder: normalizePath(src.knowledgeFolder ?? target.knowledgeFolder),
           engineType: normalizeEngineType(src.engineType ?? target.engineType),
           quickSearchWarmup: src.quickSearchWarmup
             ? normalizeWarmup(src.quickSearchWarmup)
