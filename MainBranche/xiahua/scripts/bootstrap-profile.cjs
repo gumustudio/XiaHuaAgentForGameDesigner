@@ -17,6 +17,11 @@
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const {
+  resolveXiaHuaPaths,
+  ensureXiaHuaDataDirs,
+  migrateRepoDshHomeIfNeeded,
+} = require('./xiahua-paths.cjs');
 
 const CORE_BUNDLES = [
   '@deepseek-ai/dsh-base',
@@ -523,9 +528,16 @@ if (require.main === module) {
   const argv = process.argv.slice(2);
   const mainRoot = path.resolve(__dirname, '..', '..');
   const dshHomeIdx = argv.indexOf('--dsh-home');
-  const dshHome = (dshHomeIdx >= 0 && argv[dshHomeIdx + 1])
-    ? path.resolve(argv[dshHomeIdx + 1])
-    : (process.env.DSH_HOME || path.join(mainRoot, '.dsh-home'));
+  const paths = resolveXiaHuaPaths(
+    dshHomeIdx >= 0 && argv[dshHomeIdx + 1]
+      ? { dshHome: path.resolve(argv[dshHomeIdx + 1]) }
+      : {}
+  );
+  ensureXiaHuaDataDirs(paths);
+  if (dshHomeIdx < 0) {
+    migrateRepoDshHomeIfNeeded(mainRoot, paths);
+  }
+  const dshHome = paths.dshHome;
   const dshDir = path.join(mainRoot, 'deepseek-harness');
   const doCommunity = argv.includes('--install-community');
   const force = argv.includes('--force');

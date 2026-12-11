@@ -11,8 +11,8 @@
  */
 import { spawn } from 'node:child_process'
 import { existsSync, readdirSync, statSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { extname, join, relative, resolve, sep } from 'node:path'
+import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 import { CrossTableIndexEngine } from './table-index.ts'
 import type { TableEditRequest } from './table-editor-service.ts'
 import { SafeTableEditorService } from './table-editor-service.ts'
@@ -180,9 +180,9 @@ function sendJson(res: any, status: number, payload: unknown): void {
 }
 
 export function apply(ctx: any): void {
-  const dshHome = (process.env.DSH_HOME && process.env.DSH_HOME.trim()) || join(homedir(), '.dsh')
-  const indexEngine = new CrossTableIndexEngine(dshHome)
-  const editorService = new SafeTableEditorService(dshHome, indexEngine)
+  const tablesCacheDir = ensureXiaHuaDataDirs(resolveXiaHuaPaths()).tablesCacheDir
+  const indexEngine = new CrossTableIndexEngine(tablesCacheDir)
+  const editorService = new SafeTableEditorService(tablesCacheDir, indexEngine)
 
   const getActiveProfile = () => {
     const settingsSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaSettings') : ctx.xiahuaSettings

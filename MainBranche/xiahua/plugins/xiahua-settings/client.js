@@ -80,12 +80,14 @@ window.__ModuleLoader__.load({
         loaded: false,
         loading: false,
         error: '',
+        dataDir: '',
         storagePath: '',
         settings: null,
         activeProfile: null,
         managedWorkspaces: { profileToWorkspace: {}, workspaceToProfile: {}, managedWorkspaceIds: [] },
         dirStatus: { excelExists: false, projectExists: false, flowchartExists: false },
         tablesScan: { folder: '', exists: false, loading: false, files: [], truncated: false },
+        legacy: { loaded: false, loading: false, error: '', data: null },
       }
       const listeners = new Set()
       const managedListeners = new Set()
@@ -124,6 +126,7 @@ window.__ModuleLoader__.load({
           loaded: true,
           loading: false,
           error: '',
+          dataDir: data.dataDir || state.dataDir,
           storagePath: data.storagePath || state.storagePath,
           settings: data.settings,
           activeProfile: data.activeProfile,
@@ -191,6 +194,37 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const inspectLegacy = async () => {
+        setState({ legacy: { ...state.legacy, loading: true, error: '' } })
+        try {
+          const res = await apiRequest('legacy/inspect')
+          setState({ legacy: { loaded: true, loading: false, error: '', data: res.legacy || null } })
+          return res.legacy || null
+        } catch (err) {
+          setState({
+            legacy: {
+              loaded: true,
+              loading: false,
+              error: err instanceof Error ? err.message : String(err),
+              data: state.legacy.data,
+            },
+          })
+          return null
+        }
+      }
+
+      const importLegacy = async (options) => {
+        const res = await apiRequest('legacy/import', {
+          method: 'POST',
+          body: JSON.stringify(options || {}),
+        })
+        applySnapshot(res)
+        if (res.legacy) {
+          setState({ legacy: { loaded: true, loading: false, error: '', data: res.legacy } })
+        }
+        return res
+      }
+
       const isManagedWorkspace = (workspaceId) => {
         const id = String(workspaceId || '').trim()
         if (!id) return false
@@ -225,6 +259,8 @@ window.__ModuleLoader__.load({
         mutate,
         scanTables,
         pickDirectory,
+        inspectLegacy,
+        importLegacy,
       }
     }
 
@@ -288,6 +324,18 @@ window.__ModuleLoader__.load({
         const [actionName, setActionName] = useState('')
         const [copyFromCurrent, setCopyFromCurrent] = useState(false)
         const [overwriteTargetId, setOverwriteTargetId] = useState('')
+        const [optProfilesAndPrefs, setOptProfilesAndPrefs] = useState(true)
+        const [optSkills, setOptSkills] = useState(false)
+        const [optMemory, setOptMemory] = useState(false)
+        const [importingLegacy, setImportingLegacy] = useState(false)
+        const [legacyReport, setLegacyReport] = useState(null)
+        const [bannerDismissed, setBannerDismissed] = useState(false)
+
+        useEffect(() => {
+          if (!snap.legacy?.loaded && !snap.legacy?.loading) {
+            void store.inspectLegacy()
+          }
+        }, [snap.legacy?.loaded, snap.legacy?.loading])
 
         useEffect(() => {
           if (!profile) return
@@ -433,6 +481,46 @@ window.__ModuleLoader__.load({
           }
         }
 
+        const handleRunLegacyImport = async (overrideOpts) => {
+          const opts = overrideOpts || {
+            importProfilesAndPrefs: optProfilesAndPrefs,
+            importSkills: optSkills,
+            importMemory: optMemory,
+          }
+          if (!opts.importProfilesAndPrefs && !opts.importSkills && !opts.importMemory) {
+            notify('err', '请至少勾选一项要导入的内容')
+            return
+          }
+          setImportingLegacy(true)
+          try {
+            const res = await store.importLegacy(opts)
+            const rep = res.importReport || null
+            setLegacyReport(rep)
+            setBannerDismissed(true)
+            const parts = []
+            if (rep?.profilesImported > 0) parts.push(`新增 ${rep.profilesImported} 套环境`)
+            if (rep?.profilesUpdated > 0) parts.push(`合并 ${rep.profilesUpdated} 套环境`)
+            if (rep?.prefsApplied) parts.push('已应用表格偏好')
+            if (rep?.recentFilesImported > 0) parts.push(`导入 ${rep.recentFilesImported} 条最近表格`)
+            if (rep?.skillsImported?.length > 0) parts.push(`导入 ${rep.skillsImported.length} 个自装技能`)
+            if (rep?.memoryEntriesImported > 0) parts.push(`合并 ${rep.memoryEntriesImported} 条记忆`)
+            notify('ok', parts.length > 0 ? `老版数据导入完成：${parts.join('，')}` : '已完成导入检测（无新增项需要写入）')
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setImportingLegacy(false)
+          }
+        }
+
+        const legacyInfo = snap.legacy?.data || null
+        const hasAnyConfiguredDir = profiles.some((p) => Boolean((p.excelFolder || '').trim() || (p.projectFolder || '').trim()))
+        const showFirstRunLegacyPrompt = Boolean(
+          legacyInfo?.detected
+          && legacyInfo?.hasImportableData
+          && !hasAnyConfiguredDir
+          && !bannerDismissed,
+        )
+
         const renderDirBadge = (val, existsFlag) => {
           if (!val.trim()) return h('span', { className: 'xhs-badge' }, '未配置')
           if (dirDirty) return h('span', { className: 'xhs-badge is-warn' }, '待保存')
@@ -465,6 +553,49 @@ window.__ModuleLoader__.load({
               { className: `xhs-banner ${feedback.kind === 'err' ? 'is-err' : 'is-ok'}` },
               h('span', null, feedback.text),
               h('button', { type: 'button', className: 'xhs-banner-close', onClick: () => setFeedback({ kind: '', text: '' }) }, '×'),
+            )
+            : null,
+
+          showFirstRunLegacyPrompt
+            ? h(
+              'div',
+              { className: 'xhs-legacy-callout', 'data-testid': 'xiahua-legacy-first-run-banner' },
+              h(
+                'div',
+                { className: 'xhs-legacy-callout-body' },
+                h('div', { className: 'xhs-legacy-callout-title' }, '检测到老版虾滑（xiahua-excel-lite）配置'),
+                h(
+                  'div',
+                  { className: 'xhs-legacy-callout-desc' },
+                  `当前尚未配置项目目录。可从老版目录只读导入 ${legacyInfo.profiles?.count || 0} 套项目环境、表格偏好与 ${legacyInfo.recentFiles?.count || 0} 条最近表格（自动剔除废弃耦合字段，绝不修改老版文件）。`,
+                ),
+              ),
+              h(
+                'div',
+                { className: 'xhs-btn-group' },
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn xhs-btn-primary xhs-btn-sm',
+                  disabled: importingLegacy,
+                  onClick: () => handleRunLegacyImport({ importProfilesAndPrefs: true, importSkills: false, importMemory: false }),
+                }, importingLegacy ? '导入中...' : '一键导入项目与偏好'),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn xhs-btn-sm',
+                  onClick: () => {
+                    const card = document.querySelector('[data-testid="xiahua-legacy-import-card"]')
+                    if (card && typeof card.scrollIntoView === 'function') {
+                      card.scrollIntoView({ behavior: 'smooth', block: 'center' })
+                    }
+                  },
+                }, '自定义勾选'),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-banner-close',
+                  title: '稍后处理',
+                  onClick: () => setBannerDismissed(true),
+                }, '×'),
+              ),
             )
             : null,
 
@@ -633,7 +764,7 @@ window.__ModuleLoader__.load({
               )
               : null,
 
-            h('div', { className: 'xhs-storage-note', title: snap.storagePath }, `本地持久化文件：${snap.storagePath || '.dsh-home/xiahua-settings.json'}（已隔离，不入 Git 库）`),
+            h('div', { className: 'xhs-storage-note', title: snap.storagePath }, `本地持久化文件：${snap.storagePath || '%APPDATA%\\XiaHua\\xiahua-settings.json'}（位于系统用户数据目录，升级安装包不丢失）`),
           ),
 
           // ── 卡片 2：项目核心目录 ──
@@ -730,6 +861,205 @@ window.__ModuleLoader__.load({
                 }, '保存目录配置'),
               ),
             ),
+          ),
+
+          // ── 卡片 3：从老版虾滑导入数据（只读安全导入） ──
+          h(
+            'section',
+            { className: 'xhs-card', 'data-testid': 'xiahua-legacy-import-card' },
+            h(
+              'div',
+              { className: 'xhs-card-head-row' },
+              h(
+                'div',
+                { className: 'xhs-card-head' },
+                h(
+                  'div',
+                  { className: 'xhs-card-title-row' },
+                  h('div', { className: 'xhs-card-title' }, '从老版虾滑导入数据'),
+                  h('span', { className: 'xhs-badge is-ok' }, '只读安全 · 不改动老版'),
+                ),
+                h(
+                  'div',
+                  { className: 'xhs-card-sub' },
+                  legacyInfo?.legacyDir
+                    ? `检测目录：${legacyInfo.legacyDir}`
+                    : '检测 %APPDATA%\\xiahua-excel-lite 中的历史配置与资产',
+                ),
+              ),
+              h('button', {
+                type: 'button',
+                className: 'xhs-btn xhs-btn-sm',
+                disabled: Boolean(snap.legacy?.loading) || importingLegacy,
+                onClick: () => void store.inspectLegacy(),
+              }, snap.legacy?.loading ? '检测中...' : '重新检测'),
+            ),
+
+            snap.legacy?.error
+              ? h('div', { className: 'xhs-inline-tip' }, `检测失败：${snap.legacy.error}`)
+              : !snap.legacy?.loaded
+                ? h('div', { className: 'xhs-legacy-empty' }, '正在只读检测老版虾滑配置目录...')
+                : !legacyInfo?.detected
+                ? h(
+                  'div',
+                  { className: 'xhs-legacy-empty' },
+                  '未在本机检测到老版虾滑（xiahua-excel-lite）配置目录。所有新版本数据均独立保存于系统用户数据目录，升级安装包不会丢失。',
+                )
+                : h(
+                  'div',
+                  { className: 'xhs-legacy-body' },
+                  h(
+                    'div',
+                    { className: 'xhs-legacy-options' },
+                    // 选项 1：项目环境与表格偏好（默认勾选）
+                    h(
+                      'label',
+                      { className: 'xhs-legacy-option' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: optProfilesAndPrefs,
+                        disabled: importingLegacy,
+                        onChange: (e) => setOptProfilesAndPrefs(e.target.checked),
+                      }),
+                      h(
+                        'div',
+                        { className: 'xhs-legacy-option-text' },
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-title' },
+                          '项目环境与表格偏好',
+                          h('span', { className: 'xhs-required-tag' }, '推荐默认'),
+                        ),
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-desc' },
+                          `检测到 ${legacyInfo.profiles?.count || 0} 套项目环境`
+                          + (legacyInfo.profiles?.names?.length ? `（${legacyInfo.profiles.names.slice(0, 4).join('、')}${legacyInfo.profiles.names.length > 4 ? ' 等' : ''}）` : '')
+                          + ` · 使用者：${legacyInfo.tablePrefs?.userName || '未设置'}`
+                          + ` · 只看自己清单 ${legacyInfo.tablePrefs?.autoOnlyMineCount || 0} 项`
+                          + ` · 快搜预热 ${legacyInfo.tablePrefs?.warmupCount || 0} 项`
+                          + ` · 最近表格 ${legacyInfo.recentFiles?.count || 0} 条`,
+                        ),
+                        legacyInfo.strippedLegacyFields?.length
+                          ? h(
+                            'div',
+                            { className: 'xhs-legacy-option-note' },
+                            `导入时将自动剔除老版废弃/项目耦合字段：${legacyInfo.strippedLegacyFields.join('、')}`,
+                          )
+                          : null,
+                      ),
+                    ),
+
+                    // 选项 2：用户自装 Skill（可选勾选）
+                    h(
+                      'label',
+                      { className: 'xhs-legacy-option' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: optSkills,
+                        disabled: importingLegacy || (legacyInfo.skills?.count || 0) === 0,
+                        onChange: (e) => setOptSkills(e.target.checked),
+                      }),
+                      h(
+                        'div',
+                        { className: 'xhs-legacy-option-text' },
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-title' },
+                          '用户自装 Skill',
+                          h('span', { className: 'xhs-opt-tag' }, '可选'),
+                        ),
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-desc' },
+                          (legacyInfo.skills?.count || 0) > 0
+                            ? `检测到 ${legacyInfo.skills.count} 个有效自装技能（${legacyInfo.skills.validNames.slice(0, 5).join('、')}${legacyInfo.skills.validNames.length > 5 ? ' 等' : ''}），将安全校验后拷入新版用户技能目录，自动跳过老版内置 innerskill。`
+                            : '老版 skills 目录中未检测到可导入的用户自定义技能（已自动跳过老版内置 innerskill）。',
+                        ),
+                        legacyInfo.skills?.invalidNames?.length
+                          ? h(
+                            'div',
+                            { className: 'xhs-legacy-option-note' },
+                            `已自动忽略 ${legacyInfo.skills.invalidNames.length} 个格式不完整目录：${legacyInfo.skills.invalidNames.join('、')}`,
+                          )
+                          : null,
+                      ),
+                    ),
+
+                    // 选项 3：历史长期记忆（默认不勾）
+                    h(
+                      'label',
+                      { className: 'xhs-legacy-option' },
+                      h('input', {
+                        type: 'checkbox',
+                        checked: optMemory,
+                        disabled: importingLegacy || (legacyInfo.memory?.entryCount || 0) === 0,
+                        onChange: (e) => setOptMemory(e.target.checked),
+                      }),
+                      h(
+                        'div',
+                        { className: 'xhs-legacy-option-text' },
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-title' },
+                          '历史长期记忆',
+                          h('span', { className: 'xhs-opt-tag' }, '默认不勾选'),
+                        ),
+                        h(
+                          'div',
+                          { className: 'xhs-legacy-option-desc' },
+                          (legacyInfo.memory?.entryCount || 0) > 0
+                            ? `检测到 ${legacyInfo.memory.fileCount} 个记忆文件（约 ${legacyInfo.memory.entryCount} 条记录，将归类合并至 ${legacyInfo.memory.categories.join(' / ')}）。默认不勾选以防混入旧项目数据，请按需勾选。`
+                            : '老版 memory 目录中未检测到可导入的个人偏好或经验记录。',
+                        ),
+                      ),
+                    ),
+                  ),
+
+                  legacyReport
+                    ? h(
+                      'div',
+                      { className: 'xhs-legacy-report', 'data-testid': 'xiahua-legacy-import-report' },
+                      h('div', { className: 'xhs-legacy-report-title' }, '最近一次导入结果'),
+                      h(
+                        'div',
+                        { className: 'xhs-legacy-report-line' },
+                        `环境：新增 ${legacyReport.profilesImported} / 合并 ${legacyReport.profilesUpdated}`
+                        + ` · 表格偏好：${legacyReport.prefsApplied ? '已应用' : '未变更'}`
+                        + ` · 最近表格：+${legacyReport.recentFilesImported}`
+                        + ` · 自装 Skill：+${legacyReport.skillsImported?.length || 0}`
+                        + (legacyReport.skillsSkipped?.length ? `（跳过同名 ${legacyReport.skillsSkipped.length}）` : '')
+                        + ` · 长期记忆：+${legacyReport.memoryEntriesImported || 0} 条`,
+                      ),
+                      legacyReport.strippedLegacyFields?.length
+                        ? h(
+                          'div',
+                          { className: 'xhs-legacy-option-note' },
+                          `已安全过滤废弃字段：${legacyReport.strippedLegacyFields.join('、')}`,
+                        )
+                        : null,
+                    )
+                    : null,
+
+                  h(
+                    'div',
+                    { className: 'xhs-card-footer' },
+                    h(
+                      'span',
+                      { className: 'xhs-footer-hint' },
+                      legacyInfo.hasImportableData
+                        ? '导入完成后将自动同步左侧项目工作区，并保持老版目录完全原样。'
+                        : '老版配置文件中暂无可迁移项目或偏好数据。',
+                    ),
+                    h('button', {
+                      type: 'button',
+                      className: 'xhs-btn xhs-btn-primary',
+                      'data-testid': 'xiahua-legacy-import-btn',
+                      disabled: importingLegacy || !legacyInfo.hasImportableData || (!optProfilesAndPrefs && !optSkills && !optMemory),
+                      onClick: () => handleRunLegacyImport(),
+                    }, importingLegacy ? '正在导入...' : '开始导入所选项'),
+                  ),
+                ),
           ),
         )
       }
@@ -2047,6 +2377,119 @@ window.__ModuleLoader__.load({
 }
 .xhs-tag-remove:hover {
   color: var(--dsw-alias-state-error-primary);
+}
+.xhs-card-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.xhs-card-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.xhs-legacy-callout {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  background: var(--dsw-alias-state-business-tertiary);
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.xhs-legacy-callout-body {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.xhs-legacy-callout-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-legacy-callout-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-legacy-empty {
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--dsw-alias-label-secondary);
+  padding: 6px 2px;
+}
+.xhs-legacy-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.xhs-legacy-options {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xhs-legacy-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-sm);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-sidebar-fill);
+  cursor: pointer;
+}
+.xhs-legacy-option > input[type="checkbox"] {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.xhs-legacy-option-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+.xhs-legacy-option-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-legacy-option-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-word;
+}
+.xhs-legacy-option-note {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-caption);
+  word-break: break-word;
+}
+.xhs-legacy-report {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-specific-sidebar-fill);
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.xhs-legacy-report-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-legacy-report-line {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
 }
 `,
       },

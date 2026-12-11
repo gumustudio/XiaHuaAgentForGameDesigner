@@ -21,7 +21,7 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
    - **严禁修改 `MainBranche/deepseek-harness/` 下的任何源码或构建产物**。
    - 所有自定义后端服务、AI 工具、提示词注入与 Web UI 扩展，一律作为独立插件放在 `MainBranche/xiahua/plugins/<plugin-name>/`，通过 `MainBranche/xiahua/cordis.patch.yml` 挂载。
 2. **先选对扩展形态（由轻到重，不杀鸡用牛刀）**
-   - **纯工作流 / 方法论 / 规范指导** → 做成 **Skill**（走 `skill-creator`，写入 `$DSH_HOME/xiahua-skills/`，零代码热生效）。
+   - **纯工作流 / 方法论 / 规范指导** → 做成 **Skill**（走 `skill-creator`，写入 `$XIAHUA_DATA_DIR/skills/`，Windows 默认 `%APPDATA%\XiaHua\skills\`，零代码热生效）。
    - **通用社区能力**（图表、连接器等）→ 先看「插件 → 发现」市场（走 `find-skills`）或 `tool-plugin-manager`。
    - **需要新 AI 工具、后端 HTTP/SSE、持久状态、或原生 UI 插槽** → 开发 **虾滑原生插件**（本指南）。
    - **仅当需要独立全屏重型桌面能力**才触碰 `MainBranche/xiahua-desktop/`（桌面壳保持极薄，优先用 DSH 原生侧栏/面板插槽）。

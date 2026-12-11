@@ -974,7 +974,7 @@ window.__ModuleLoader__.load({
               h(
                 'footer',
                 { className: 'xhk-path-footer' },
-                h('span', { title: snap.userSkillsDir }, `自定义目录：${snap.userSkillsDir || '.dsh-home/xiahua-skills'}`),
+                h('span', { title: snap.userSkillsDir }, `自定义目录：${snap.userSkillsDir || '%APPDATA%\\XiaHua\\skills'}`),
                 h('span', { className: 'xhk-path-sep' }, '·'),
                 h('span', { title: snap.builtinSkillsDir }, `内置只读目录：${snap.builtinSkillsDir || 'xiahua/skills'}`),
               ),

@@ -16,6 +16,7 @@ import {
 } from 'node:fs'
 import { dirname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 import {
   parseSkillMarkdown,
   shouldIgnoreEntryName,
@@ -29,8 +30,6 @@ export const name = 'xiahua-skill-manager'
 export const inject = ['skills']
 
 const PROVIDER_NAME = 'xiahua-skills'
-const STATE_FILENAME = 'xiahua-skills-state.json'
-const USER_SKILLS_DIRNAME = 'xiahua-skills'
 const MAX_UPLOAD_BODY_BYTES = 45 * 1024 * 1024 // ~30MB zip base64
 
 type SkillOrigin = 'builtin' | 'user'
@@ -72,13 +71,6 @@ export interface ManagedSkillEntry {
   fileCount: number
   files: string[]
   overriddenByUser?: boolean
-}
-
-function resolveDshHome(): string {
-  const fromEnv = process.env.DSH_HOME?.trim()
-  if (fromEnv) return resolve(fromEnv)
-  const home = process.env.USERPROFILE || process.env.HOME || process.cwd()
-  return resolve(home, '.dsh')
 }
 
 function resolveBuiltinSkillsDir(): string {
@@ -255,10 +247,11 @@ function buildDefaultSkillTemplate(skillName: string, description: string, model
 }
 
 export function apply(ctx: any): void {
-  const dshHome = resolveDshHome()
+  const xiahuaPaths = ensureXiaHuaDataDirs(resolveXiaHuaPaths())
+  const dataDir = xiahuaPaths.dataDir
   const builtinSkillsDir = resolveBuiltinSkillsDir()
-  const userSkillsDir = join(dshHome, USER_SKILLS_DIRNAME)
-  const stateFilePath = join(dshHome, STATE_FILENAME)
+  const userSkillsDir = xiahuaPaths.userSkillsDir
+  const stateFilePath = xiahuaPaths.skillsStateFile
 
   if (!existsSync(userSkillsDir)) {
     mkdirSync(userSkillsDir, { recursive: true })
@@ -429,13 +422,32 @@ export function apply(ctx: any): void {
     }
   }), 'xiahua-skill-manager: skill provider')
 
-  // 2. 暴露宿主服务给其他虾滑插件读取
+  // 2. 暴露宿主服务给其他虾滑插件读取与热刷新
   ctx.provide('xiahuaSkillManager', {
     builtinSkillsDir,
     userSkillsDir,
     stateFilePath,
     listSkills: scanAllSkills,
     invalidate: notifySkillsChanged,
+    refresh: () => {
+      stateDoc = loadStateDocument(stateFilePath)
+      notifySkillsChanged()
+    },
+    markImported: (skillName: string, modelInvocable = true) => {
+      if (!skillName) return
+      persistState({
+        version: 1,
+        skills: {
+          ...stateDoc.skills,
+          [skillName]: {
+            enabled: true,
+            modelInvocable,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      })
+      notifySkillsChanged()
+    },
   })
 
   // 3. 注册受鉴权的 HTTP 管理接口 /xiahua/skills/*
@@ -661,7 +673,7 @@ export function apply(ctx: any): void {
           return
         }
 
-        const tempDir = mkdtempSync(join(dshHome, 'xiahua-skill-import-'))
+        const tempDir = mkdtempSync(join(dataDir, 'xiahua-skill-import-'))
         try {
           extractZipBufferSafely(zipBuffer, tempDir)
           const skillRoot = resolveExtractedSkillRoot(tempDir)

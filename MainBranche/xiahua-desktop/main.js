@@ -6,15 +6,37 @@ const path = require('path');
 const { pathToFileURL } = require('url');
 const { registerTablesIpc } = require('./tables-backend/ipc-register');
 const { ensureWebProfileSeeded } = require('../xiahua/scripts/bootstrap-profile.cjs');
+const {
+  resolveXiaHuaPaths,
+  ensureXiaHuaDataDirs,
+  migrateRepoDshHomeIfNeeded,
+} = require('../xiahua/scripts/xiahua-paths.cjs');
 
 const PROCESS_STARTED_AT = Date.now();
 const DESKTOP_ROOT = __dirname;
 const MAIN_ROOT = path.resolve(DESKTOP_ROOT, '..');
 const DSH_DIR = path.join(MAIN_ROOT, 'deepseek-harness');
-const DSH_HOME = path.join(MAIN_ROOT, '.dsh-home');
-const NODE_COMPILE_CACHE_DIR = path.join(MAIN_ROOT, '.node-compile-cache');
 const PATCH_FILE = path.join(MAIN_ROOT, 'xiahua', 'cordis.patch.yml');
 const ENV_FILE = path.join(MAIN_ROOT, '.env');
+
+// 统一将 Electron userData 与全部虾滑用户可写数据固定收拢到 %APPDATA%\XiaHua
+// （支持 XIAHUA_USER_DATA_DIR / XIAHUA_DATA_DIR 覆盖以便自动化冒烟隔离，严禁与老版 xiahua-excel-lite 共用）
+const RESOLVED_USER_DATA_DIR = path.resolve(
+  (process.env.XIAHUA_USER_DATA_DIR || '').trim()
+  || (process.env.XIAHUA_DATA_DIR || '').trim()
+  || path.join(app.getPath('appData'), 'XiaHua')
+);
+const XIAHUA_PATHS = resolveXiaHuaPaths({
+  dataDir: RESOLVED_USER_DATA_DIR,
+  dshHome: path.join(RESOLVED_USER_DATA_DIR, 'dsh-home'),
+});
+app.setPath('userData', XIAHUA_PATHS.dataDir);
+ensureXiaHuaDataDirs(XIAHUA_PATHS);
+const REPO_MIGRATION_RESULT = migrateRepoDshHomeIfNeeded(MAIN_ROOT, XIAHUA_PATHS);
+
+const XIAHUA_DATA_DIR = XIAHUA_PATHS.dataDir;
+const DSH_HOME = XIAHUA_PATHS.dshHome;
+const NODE_COMPILE_CACHE_DIR = XIAHUA_PATHS.compileCacheDir;
 
 function parseArgValue(flag) {
   const idx = process.argv.indexOf(flag);
@@ -241,8 +263,11 @@ async function startManagedDsh() {
     updateDshState({ status: 'error', error: `未找到 deepseek-harness 目录: ${DSH_DIR}` });
     return;
   }
-  if (!fs.existsSync(DSH_HOME)) {
-    fs.mkdirSync(DSH_HOME, { recursive: true });
+  ensureXiaHuaDataDirs(XIAHUA_PATHS);
+  if (REPO_MIGRATION_RESULT?.migrated) {
+    pushDshLog(
+      `[XiaHua Desktop] Migrated legacy repo .dsh-home -> ${XIAHUA_DATA_DIR} (${REPO_MIGRATION_RESULT.migratedItems.join(', ')})`
+    );
   }
   try {
     const seedResult = ensureWebProfileSeeded(DSH_HOME, { dshDir: DSH_DIR, silent: true });
@@ -255,9 +280,6 @@ async function startManagedDsh() {
   } catch (err) {
     pushDshLog(`[XiaHua Desktop] Profile seed warning: ${err instanceof Error ? err.message : String(err)}`);
   }
-  if (!fs.existsSync(NODE_COMPILE_CACHE_DIR)) {
-    fs.mkdirSync(NODE_COMPILE_CACHE_DIR, { recursive: true });
-  }
 
   const fileEnv = loadEnvFile(ENV_FILE);
   const preferred = Number(fileEnv.XIAHUA_DESKTOP_PORT || 3081);
@@ -266,6 +288,7 @@ async function startManagedDsh() {
   const env = {
     ...process.env,
     ...fileEnv,
+    XIAHUA_DATA_DIR,
     DSH_HOME,
     // 启用 Node 24 原生 V8 字节码编译缓存，二次及后续冷启动大幅提速
     NODE_COMPILE_CACHE: NODE_COMPILE_CACHE_DIR,
@@ -416,6 +439,8 @@ function createWindow() {
 startManagedDsh();
 tablesIpcHandle = registerTablesIpc({
   ipcMain,
+  dataDir: XIAHUA_DATA_DIR,
+  tablesCacheDir: XIAHUA_PATHS.tablesCacheDir,
   dshHome: DSH_HOME,
   getMainWindow: () => mainWindow,
 });
@@ -440,7 +465,9 @@ ipcMain.handle('xiahua:get-meta', () => ({
   version: '2.0.0-m1.0',
   milestone: 'M1 · Univer 官方开源独立表格工作台（只看自己 / 最近打开 / 磁盘感知）',
   mainRoot: MAIN_ROOT,
+  dataDir: XIAHUA_DATA_DIR,
   dshHome: DSH_HOME,
+  tablesCacheDir: XIAHUA_PATHS.tablesCacheDir,
   patchFile: PATCH_FILE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
   webviewPreloadUrl: pathToFileURL(path.join(DESKTOP_ROOT, 'webview-preload.js')).href,

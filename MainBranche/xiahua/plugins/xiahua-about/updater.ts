@@ -15,6 +15,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 
 export const DEFAULT_GITHUB_REPO = 'gumustudio/XiaHuaAgentForGameDesigner'
 export const GITHUB_REPO_URL = `https://github.com/${DEFAULT_GITHUB_REPO}`
@@ -143,7 +144,11 @@ function cleanString(value: unknown): string {
 }
 
 export function resolveDshHome(): string {
-  return cleanString(process.env.DSH_HOME) || resolve(process.cwd(), '..', '.dsh-home')
+  return resolveXiaHuaPaths().dshHome
+}
+
+export function resolveDataDir(): string {
+  return ensureXiaHuaDataDirs(resolveXiaHuaPaths()).dataDir
 }
 
 export function resolveMainRoot(): string {
@@ -165,7 +170,7 @@ function stripVersionPrefix(raw: string): string {
   return cleanString(raw).replace(/^[\^~>=<vV]+/, '')
 }
 
-export function collectAppRuntimeInfo(dshHome = resolveDshHome()): AppRuntimeInfo {
+export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInfo {
   const mainRoot = resolveMainRoot()
   const desktopPkg = join(mainRoot, 'xiahua-desktop', 'package.json')
   const dshCliPkg = join(mainRoot, 'deepseek-harness', 'apps', 'cli', 'package.json')
@@ -200,8 +205,8 @@ export function collectAppRuntimeInfo(dshHome = resolveDshHome()): AppRuntimeInf
     releasesUrl: GITHUB_RELEASES_URL,
     licenseUrl: GITHUB_LICENSE_URL,
     commercialIssueUrl: GITHUB_COMMERCIAL_ISSUE_URL,
-    updatesDir: join(dshHome, 'updates'),
-    statePath: join(dshHome, 'xiahua-update-state.json'),
+    updatesDir: join(dataDir, 'updates'),
+    statePath: join(dataDir, 'xiahua-update-state.json'),
     licenseTitle: '非商用署名半开源许可协议（双轨授权）',
     copyright: 'Copyright © 2026 gumustudio',
   }
@@ -448,9 +453,9 @@ export class XiaHuaUpdaterService {
   private activeDownloadAbort: AbortController | null = null
   private readonly listeners = new Set<(snapshot: any) => void>()
 
-  constructor(dshHome = resolveDshHome()) {
-    this.dshHome = dshHome
-    this.runtimeInfo = collectAppRuntimeInfo(dshHome)
+  constructor(dataDir = resolveDataDir()) {
+    this.dshHome = dataDir
+    this.runtimeInfo = collectAppRuntimeInfo(dataDir)
     this.statePath = this.runtimeInfo.statePath
     this.updatesDir = this.runtimeInfo.updatesDir
     this.state = this.loadState()

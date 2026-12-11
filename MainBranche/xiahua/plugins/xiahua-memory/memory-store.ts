@@ -13,6 +13,7 @@
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 
 export const MEMORY_INDEX_MAX_LINES = 150
 export const MEMORY_INDEX_MAX_BYTES = 4096
@@ -150,11 +151,11 @@ function cleanString(value: unknown): string {
 }
 
 export function resolveDshHome(): string {
-  return cleanString(process.env.DSH_HOME) || resolve(process.cwd(), '..', '.dsh-home')
+  return resolveXiaHuaPaths().dshHome
 }
 
 export function resolveMemoryDir(): string {
-  return join(resolveDshHome(), 'xiahua-memory')
+  return ensureXiaHuaDataDirs(resolveXiaHuaPaths()).memoryDir
 }
 
 export function resolveMemoryFileName(raw: unknown): MemoryFileName | null {

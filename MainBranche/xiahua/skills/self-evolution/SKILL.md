@@ -9,7 +9,7 @@ tags: [自我提升, 长期记忆, AutoDream, 复盘]
 
 # 虾滑 V2 自我提升与经验沉淀
 
-本技能与虾滑原生长期记忆插件（`xiahua-memory`，存储于 `$DSH_HOME/xiahua-memory/`）及每日凌晨 03:00 的 `AutoDream` 自动整理任务协同工作：
+本技能与虾滑原生长期记忆插件（`xiahua-memory`，存储于 `$XIAHUA_DATA_DIR/memory/`，Windows 默认 `%APPDATA%\XiaHua\memory\`）及每日凌晨 03:00 的 `AutoDream` 自动整理任务协同工作：
 - **日常对话（本技能）**：在关键瞬间**即时捕获**高价值经验，不遗漏上下文细节；
 - **夜间整理（AutoDream）**：负责跨会话**增量去重、冲突覆盖、14 天冷归档到 `archive.md` 与精炼重建 `MEMORY.md`**。
 

@@ -55,9 +55,12 @@ function scanProjectExcelFiles(folderPath, limit = 1500) {
   return files;
 }
 
-function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
-  const recentStore = createRecentStore(dshHome);
-  const openLockStore = createOpenLockStore(dshHome);
+function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainWindow }) {
+  const settingsDir = dataDir || dshHome;
+  const cacheDir = tablesCacheDir || dshHome;
+  const backupsDir = path.join(cacheDir, 'backups');
+  const recentStore = createRecentStore(cacheDir);
+  const openLockStore = createOpenLockStore(cacheDir);
 
   const sendToRenderer = (channel, payload) => {
     const win = getMainWindow();
@@ -70,7 +73,7 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
     sendToRenderer('xiahua:tables:file-changed', evt);
   });
 
-  const settingsReader = createSettingsReader(dshHome, (snapshot) => {
+  const settingsReader = createSettingsReader(settingsDir, (snapshot) => {
     sendToRenderer('xiahua:tables:settings-updated', snapshot);
   });
   settingsReader.startWatch();
@@ -100,7 +103,7 @@ function registerTablesIpc({ ipcMain, dshHome, getMainWindow }) {
     try {
       const { filePath, workbookData } = payload || {};
       fileWatcher.markSelfWrite(filePath);
-      const saved = await saveTableFile(filePath, workbookData, { dshHome });
+      const saved = await saveTableFile(filePath, workbookData, { backupsDir, dshHome });
       fileWatcher.markSelfWrite(saved.filePath, saved.mtimeMs, saved.size);
       openLockStore.syncTab({
         filePath: saved.filePath,

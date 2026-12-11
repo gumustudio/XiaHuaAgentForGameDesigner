@@ -129,7 +129,7 @@
     - id: xiahua-web-search
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-web-search/index.ts'
 
-    # 虾滑 V2 原生长期记忆与每日自动做梦整理插件（$DSH_HOME/xiahua-memory/ + 出厂预置 AutoDream + 自动化推荐卡片裁剪）
+    # 虾滑 V2 原生长期记忆与每日自动做梦整理插件（<XIAHUA_DATA_DIR>/memory/ + 出厂预置 AutoDream + 自动化推荐卡片裁剪）
     - id: xiahua-memory
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-memory/index.ts'
 
@@ -173,7 +173,7 @@
                 - 表格位置统一采用 `表名 → Sheet名 行号 列字母(字段名)` 或 `N91(Tags)` 格式（列一律使用 Excel 原生字母 `A/B/.../Z/AA/...`，不写「列14」或「C14」）；代码引用采用 `路径:行号`。
 
                 # 长期记忆与经验沉淀
-                - 虾滑原生长期记忆保存在 `$DSH_HOME/xiahua-memory/`（核心索引 `MEMORY.md` 已自动注入当前上下文，分类文件含 `project.md` / `lessons.md` / `preferences.md` / `recent.md` / `archive.md`）。
+                - 虾滑原生长期记忆保存在用户数据目录 `$XIAHUA_DATA_DIR/memory/`（Windows 默认 `%APPDATA%\XiaHua\memory\`；核心索引 `MEMORY.md` 已自动注入当前上下文，分类文件含 `project.md` / `lessons.md` / `preferences.md` / `recent.md` / `archive.md`）。
                 - 当策划明确叮嘱“记住 XXX”、交代项目配表规范/偏好，或纠正你的错误时，主动调用 `xiahua_memory_write` 写入对应分类文件并同步更新精炼索引 `MEMORY.md`（其中 `lessons.md` 必须写清「错误做法 -> 下次遇到怎么做」）。
 
                 # 上下文权限边界

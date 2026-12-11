@@ -513,6 +513,12 @@
           invokeDshTablesBridge(`(() => {
             const sb = window.__XIAHUA_SETTINGS_BRIDGE__;
             if (!sb) return { ok: false, reason: 'waiting-settings-bridge' };
+            // 全新隔离目录首次启动时 DSH 可能弹出「预览版说明」遮罩，冒烟验收模式下自动点「继续」关闭
+            const previewBtn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === '继续' && b.closest('[role="dialog"], [class*="modal"], [class*="Modal"]'));
+            if (previewBtn) {
+              previewBtn.click();
+              return { ok: false, reason: 'dismissing-preview-notice' };
+            }
             const modal = document.querySelector('[data-shortcut-modal="settings"]');
             if (!modal) {
               sb.openSettingsTab(${targetTab});
@@ -531,7 +537,7 @@
               sb.openSettingsTab(${targetTab});
               return { ok: false, reason: 'switching-tab', navText };
             }
-            const loaded = !modal.querySelector('.xhs-loading');
+            const loaded = !modal.querySelector('.xhs-loading') && !(modal.textContent || '').includes('正在只读检测老版虾滑');
             if (!loaded) return { ok: false, reason: 'loading-settings-data' };
             if (${targetTab} === 'models') {
               const hasContent = Boolean(modal.querySelector('ul li, [class*="addButton"], [class*="error"]'));

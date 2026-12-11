@@ -137,13 +137,13 @@ interface InMemoryInvertedIndex {
 }
 
 export class CrossTableIndexEngine {
-  private readonly dshHome: string
+  private readonly tablesCacheDir: string
   private readonly byFolder = new Map<string, InMemoryInvertedIndex>()
   /** 记录 AI 最近一次通过查表/检视看到的磁盘 mtimeMs，用于乐观并发基线兜底 */
   private readonly observedBaselines = new Map<string, number>()
 
-  constructor(dshHome: string) {
-    this.dshHome = dshHome
+  constructor(tablesCacheDir: string) {
+    this.tablesCacheDir = tablesCacheDir
   }
 
   recordObservedBaseline(absPath: string, mtimeMs: number): void {
@@ -156,7 +156,7 @@ export class CrossTableIndexEngine {
   }
 
   private indexCachePath(folder: string): string {
-    return join(this.dshHome, 'table-indexes', `index-${folderHash(folder)}-v${INDEX_VERSION}.json`)
+    return join(this.tablesCacheDir, 'indexes', `index-${folderHash(folder)}-v${INDEX_VERSION}.json`)
   }
 
   private loadOrCreateStore(folder: string): InMemoryInvertedIndex {
@@ -198,7 +198,7 @@ export class CrossTableIndexEngine {
     store.dirtyPersist = false
     const cacheFile = this.indexCachePath(folder)
     try {
-      mkdirSync(join(this.dshHome, 'table-indexes'), { recursive: true })
+      mkdirSync(join(this.tablesCacheDir, 'indexes'), { recursive: true })
       const payload: PersistedIndexFile = {
         version: INDEX_VERSION,
         folder: resolve(folder),

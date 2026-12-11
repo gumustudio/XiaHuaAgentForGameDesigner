@@ -6,12 +6,18 @@
 $ErrorActionPreference = 'Stop'
 
 $MainRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
-$DshHome = Join-Path $MainRoot '.dsh-home'
+$PathsScript = Join-Path $MainRoot 'xiahua\scripts\xiahua-paths.cjs'
 $BootstrapScript = Join-Path $MainRoot 'xiahua\scripts\bootstrap-profile.cjs'
 
 if (-not (Test-Path $BootstrapScript)) {
   throw "未找到引导脚本: $BootstrapScript"
 }
+
+$pathsInfo = (& node.exe $PathsScript --ensure --migrate --json | ConvertFrom-Json)
+$XiaHuaDataDir = if ($pathsInfo.paths) { $pathsInfo.paths.dataDir } else { $pathsInfo.dataDir }
+$DshHome = if ($pathsInfo.paths) { $pathsInfo.paths.dshHome } else { $pathsInfo.dshHome }
+$env:XIAHUA_DATA_DIR = $XiaHuaDataDir
+$env:DSH_HOME = $DshHome
 
 $nodeArgs = @($BootstrapScript, '--dsh-home', $DshHome, '--install-community')
 if ($Force) { $nodeArgs += '--force' }

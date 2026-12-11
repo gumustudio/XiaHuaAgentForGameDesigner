@@ -12,6 +12,8 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
+import { inspectLegacyData, runLegacyImport } from './legacy-importer.ts'
 import { createBranchWorkspaceSync } from './workspace-sync.ts'
 
 export const name = 'xiahua-settings'
@@ -173,8 +175,7 @@ function createDefaultProfile(profileName = '默认环境'): XiaHuaProfile {
 }
 
 function resolveSettingsPath(): string {
-  const dshHome = cleanString(process.env.DSH_HOME) || resolve(process.cwd(), '..', '.dsh-home')
-  return join(dshHome, SETTINGS_FILENAME)
+  return ensureXiaHuaDataDirs(resolveXiaHuaPaths()).settingsFile
 }
 
 function dirExists(dirPath: string): boolean {
@@ -365,8 +366,10 @@ export function apply(ctx: any): void {
 
   const buildSnapshot = () => {
     const activeProfile = getActiveProfile()
+    const paths = resolveXiaHuaPaths()
     return {
       ok: true,
+      dataDir: paths.dataDir,
       storagePath,
       settings: state,
       activeProfile,
@@ -461,12 +464,48 @@ export function apply(ctx: any): void {
         return
       }
 
+      if (method === 'GET' && subPath === 'legacy/inspect') {
+        sendJson(res, 200, {
+          ok: true,
+          legacy: inspectLegacyData(),
+        })
+        return
+      }
+
       if (method !== 'POST') {
         sendJson(res, 405, { ok: false, error: 'Method Not Allowed' })
         return
       }
 
       const body = await readJsonBody(req)
+
+      if (subPath === 'legacy/import') {
+        const skillManager = typeof ctx.get === 'function' ? ctx.get('xiahuaSkillManager') : ctx.xiahuaSkillManager
+        const memoryService = typeof ctx.get === 'function' ? ctx.get('xiahuaMemory') : ctx.xiahuaMemory
+        const resImport = runLegacyImport(
+          {
+            importProfilesAndPrefs: body?.importProfilesAndPrefs !== false,
+            importSkills: body?.importSkills === true,
+            importMemory: body?.importMemory === true,
+          },
+          {
+            currentState: state,
+            saveSettings: saveData,
+            normalizeWarmup,
+            normalizeSimpleMode,
+            skillManager,
+            memoryService,
+          },
+        )
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
+        sendJson(res, 200, {
+          ...buildSnapshot(),
+          importReport: resImport.report,
+          legacy: resImport.inspection,
+        })
+        return
+      }
 
       if (subPath === 'profile/create') {
         const newName = cleanString(body?.name).slice(0, 60)

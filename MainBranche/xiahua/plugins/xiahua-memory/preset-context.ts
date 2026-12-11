@@ -38,7 +38,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_memory_read',
     description:
-      '读取虾滑原生长期记忆文件（存储于 $DSH_HOME/xiahua-memory/）。支持读取 MEMORY.md（核心索引）、project.md（项目配表规范与术语）、'
+      '读取虾滑原生长期记忆文件（存储于用户数据目录 <XIAHUA_DATA_DIR>/memory/）。支持读取 MEMORY.md（核心索引）、project.md（项目配表规范与术语）、'
       + 'lessons.md（踩坑教训）、preferences.md（策划偏好）、recent.md（近期推进）、archive.md（冷归档），或传 file="all" 查看所有文件元数据与 AutoDream 游标状态。',
     parameters: {
       type: 'object',
@@ -87,7 +87,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_memory_write',
     description:
-      '写入或更新虾滑原生长期记忆 Markdown 文件（存储于 $DSH_HOME/xiahua-memory/）。'
+      '写入或更新虾滑原生长期记忆 Markdown 文件（存储于用户数据目录 <XIAHUA_DATA_DIR>/memory/）。'
       + '策划主动叮嘱“记住 XXX”、纠正错误、或 AutoDream 整理时调用。'
       + '注意：MEMORY.md 硬上限为 ≤ 150 行且 ≤ 4KB；lessons.md 条目必须写清“错误做法 -> 下次遇到怎么做”；archive.md 只允许 append 冷归档，禁止硬删旧记录。',
     parameters: {

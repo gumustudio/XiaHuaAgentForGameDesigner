@@ -132,16 +132,16 @@ function cloneCellStyle(style: any): any {
 }
 
 export class SafeTableEditorService {
-  private readonly dshHome: string
+  private readonly tablesCacheDir: string
   private readonly indexEngine: CrossTableIndexEngine
 
-  constructor(dshHome: string, indexEngine: CrossTableIndexEngine) {
-    this.dshHome = dshHome
+  constructor(tablesCacheDir: string, indexEngine: CrossTableIndexEngine) {
+    this.tablesCacheDir = tablesCacheDir
     this.indexEngine = indexEngine
   }
 
   private get backupsDir(): string {
-    return join(this.dshHome, 'table-backups')
+    return join(this.tablesCacheDir, 'backups')
   }
 
   private get historyFile(): string {
@@ -203,7 +203,7 @@ export class SafeTableEditorService {
     }
 
     // ── Gate 1：Univer 编辑器未保存脏状态协同锁（硬性拦截） ───────────────────
-    const editorLock = checkEditorTableLock(this.dshHome, targetPath)
+    const editorLock = checkEditorTableLock(this.tablesCacheDir, targetPath)
     if (editorLock?.isDirty && !req.forceOverwriteEditorDirty) {
       return {
         ok: false,
@@ -621,7 +621,7 @@ export class SafeTableEditorService {
       return { ok: false, error: '备份文件已不存在，无法撤回' }
     }
 
-    const editorLock = checkEditorTableLock(this.dshHome, record.filePath)
+    const editorLock = checkEditorTableLock(this.tablesCacheDir, record.filePath)
     if (editorLock?.isDirty && !options.forceOverwriteEditorDirty) {
       return {
         ok: false,

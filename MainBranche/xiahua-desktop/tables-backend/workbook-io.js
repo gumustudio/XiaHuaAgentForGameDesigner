@@ -701,28 +701,29 @@ function writeWorkbookDataToCsv(workbookData, outputPath, ext, originalFilePath)
 
 // ─── 快照备份 & 写后完整性校验（表格数据安全唯一闸门） ────────────────────────
 
-function createBackupSnapshot(filePath, dshHome) {
-  if (!fs.existsSync(filePath) || !dshHome) return null;
-  const backupDir = path.join(dshHome, 'xiahua-table-backups');
-  fs.mkdirSync(backupDir, { recursive: true });
+function createBackupSnapshot(filePath, { backupsDir, dshHome } = {}) {
+  if (!fs.existsSync(filePath)) return null;
+  const resolvedBackupDir = backupsDir || (dshHome ? path.join(dshHome, 'xiahua-table-backups') : '');
+  if (!resolvedBackupDir) return null;
+  fs.mkdirSync(resolvedBackupDir, { recursive: true });
 
   const ext = path.extname(filePath);
   const base = path.basename(filePath, ext).replace(/[^\w\u4e00-\u9fa5.-]/g, '_').slice(0, 64);
   const hash = crypto.createHash('sha1').update(filePath.toLowerCase()).digest('hex').slice(0, 8);
   const prefix = `${base}-${hash}-`;
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-  const backupPath = path.join(backupDir, `${prefix}${stamp}${ext}`);
+  const backupPath = path.join(resolvedBackupDir, `${prefix}${stamp}${ext}`);
   fs.copyFileSync(filePath, backupPath);
 
   // 自动清理超过上限的旧快照
   try {
     const siblings = fs
-      .readdirSync(backupDir)
+      .readdirSync(resolvedBackupDir)
       .filter((name) => name.startsWith(prefix) && name.endsWith(ext))
       .sort();
     while (siblings.length > MAX_BACKUPS_PER_FILE) {
       const oldest = siblings.shift();
-      if (oldest) fs.rmSync(path.join(backupDir, oldest), { force: true });
+      if (oldest) fs.rmSync(path.join(resolvedBackupDir, oldest), { force: true });
     }
   } catch {
     // 清理旧快照失败不影响主保存流程
@@ -781,7 +782,7 @@ async function readTableFile(targetPath) {
   };
 }
 
-async function saveTableFile(targetPath, workbookData, { dshHome } = {}) {
+async function saveTableFile(targetPath, workbookData, { backupsDir, dshHome } = {}) {
   const filePath = path.resolve(String(targetPath || '').trim());
   if (!filePath) throw new Error('保存失败：缺少目标文件路径');
   const ext = path.extname(filePath).toLowerCase();
@@ -793,7 +794,7 @@ async function saveTableFile(targetPath, workbookData, { dshHome } = {}) {
   fs.mkdirSync(dir, { recursive: true });
 
   // 1. 修改前自动快照备份
-  const backupPath = createBackupSnapshot(filePath, dshHome);
+  const backupPath = createBackupSnapshot(filePath, { backupsDir, dshHome });
 
   // 2. 同目录临时文件写入
   const tempPath = path.join(dir, `.xiahua-save-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}${ext}`);

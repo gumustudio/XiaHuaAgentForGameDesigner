@@ -14,19 +14,20 @@
 - `MainBranche/`：V2 代码主干
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设含 `tool-plugin-manager` / `tool-plugin-market`、全局最小去噪与插件挂载）
+  - `xiahua/scripts/xiahua-paths.cjs` / `xiahua-paths.ts`：统一用户数据目录解析与首次平滑迁移模块（将所有可写数据标准化至 `%APPDATA%\XiaHua\`，隔离安装目录与源码工作区，支持 `XIAHUA_USER_DATA_DIR` 测试覆盖）
   - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 2 款高频社区插件，自动迁出旧第三方 `@fooxe/dsh-memory` 避免双套记忆冲突，绝不覆盖用户后续手动启停配置）
   - `xiahua/skills/`：虾滑内置只读通用技能目录（预置 5 个通用技能：`xiahua-plugin-dev` 虾滑 V2 插件化自我开发指导、`self-evolution` 自我提升与经验沉淀、`find-skills` 技能与插件生态发现、`skill-creator` 技能制作工坊、`game-table-workflow` 通用游戏配表与安全改表工作流；并隔离个人全局编程技能、保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
   - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
-  - `xiahua/plugins/xiahua-settings/`：原生设置与分支工作区联动双端插件（在设置面板注册「游戏项目」与「策划表格」页签；宿主侧实时对账 `workspaceRegistry`，将项目分支环境自动同步置顶至左侧「工作区」、自动清理内部 `deepseek-harness` 残留目录并对受管工作区施加前后端双重不可删/不可改名保护；前端右键菜单补充「在游戏项目设置中管理」，切换受管分支会话或点击 `+ 新建会话` 时自动联动切换顶栏环境与右侧表格树）
+  - `xiahua/plugins/xiahua-settings/`：原生设置、分支工作区联动与老版导入双端插件（在设置面板注册「游戏项目」与「策划表格」页签，配置保存于 `%APPDATA%\XiaHua\xiahua-settings.json`；宿主侧实时对账 `workspaceRegistry` 将项目分支环境置顶至左侧「工作区」并施加不可删/不可改名双重保护；内置对老版 `%APPDATA%\xiahua-excel-lite` 的严格只读检测与分项安全导入，支持项目环境与表格偏好、用户自装 Skill、历史长期记忆按需导入并自动剔除废弃耦合字段）
   - `xiahua/plugins/xiahua-about/`：原生「关于」与 GitHub Releases 自动更新双端插件（在设置面板注册「关于」页签，展示产品能力、实时内核版本与双轨许可声明；内置启动延迟检查 + 定期后台检测、SemVer/预发布版本比对、流式进度下载与 SHA-256 校验，并支持一键启动安装包安装）
-  - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管内置 `xiahua/skills/` 与用户 `.dsh-home/xiahua-skills/` 双层目录、独立状态持久化、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
+  - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管只读内置 `xiahua/skills/` 与可写用户 `%APPDATA%\XiaHua\skills\` 双层目录、独立状态持久化于 `%APPDATA%\XiaHua\xiahua-skills-state.json`、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
   - `xiahua/plugins/xiahua-browser/`：双端原生浏览器插件（界面侧启用并桥接 DSH 原生 `ui-sidebar-browser` 右侧浏览器与顶栏 `🌐` 按钮；AI 侧自动探测本机 Chrome / Edge 挂载 DSH 内置 Playwright MCP 浏览器工具并在缺失 Chromium 时安全降级，同时提供 `xiahua_open_browser` 工具将网页实时弹到右侧栏）
   - `xiahua/plugins/xiahua-flowchart/`：通用策划流程图与状态机设计插件（基于 `@xyflow/react` + `@dagrejs/dagre`，原生注册为 DSH 右侧边栏一等标签页「流程图」并联动顶栏按钮；支持 `.flow.json`、5 类通用策划节点、自动排版、Mermaid/PNG 导出与 AI `xiahua_flowchart` 工具自动生成和实时刷新）
   - `xiahua/plugins/xiahua-web-search/`：零配置内置免费多引擎聚合搜索插件（对接 `ctx.web.registerSearchProvider()` 注册 `xiahua-free-search` 并设为唯一默认 `searchProvider`；并发融合 360 搜索/资讯、必应中国与 DuckDuckGo，自动过滤广告/跳链/诱饵页、URL 归一化去重与 RRF 融合排序，内建短期缓存，无需任何 API Key）
   - `xiahua/plugins/xiahua-tables/`：策划表格全栈能力插件（独立右侧目录树 + 增量跨表索引与毫秒级查询工具 `xiahua_table_investigate` / `xiahua_table_query` + 三重防冲突安全改表工具 `xiahua_table_edit`；内建 Univer 未保存脏锁协同校验、乐观 `mtimeMs` 基线、外部 Excel/WPS 占用检测、写前备份原子落盘，以及对话内 `tool.call.toolview` 字段级可视化 Diff 卡片与一键撤回）
-  - `xiahua/plugins/xiahua-memory/`：原生长期记忆与每日自动做梦整理（AutoDream）双端插件（`$DSH_HOME/xiahua-memory/` 人类可读分层 Markdown 记忆：`MEMORY.md` ≤ 150 行/4KB 核心索引自动注入 `虾滑策划模式`、`project.md` / `lessons.md` / `preferences.md` / `recent.md` / 只归档不硬删的 `archive.md`；提供 `xiahua_memory_read` / `xiahua_memory_write` / `xiahua_dream_collect` 增量过滤采集工具；首次幂等出厂预置每日 03:00 的 `每日记忆整理（AutoDream）` 自动化任务并固定复用专属梦境会话；客户端精准裁剪「自动化任务」空态推荐卡片，仅保留「每日简报」与「每周回顾」）
+  - `xiahua/plugins/xiahua-memory/`：原生长期记忆与每日自动做梦整理（AutoDream）双端插件（`%APPDATA%\XiaHua\memory\` 人类可读分层 Markdown 记忆：`MEMORY.md` ≤ 150 行/4KB 核心索引自动注入 `虾滑策划模式`、`project.md` / `lessons.md` / `preferences.md` / `recent.md` / 只归档不硬删的 `archive.md`；提供 `xiahua_memory_read` / `xiahua_memory_write` / `xiahua_dream_collect` 增量过滤采集工具；首次幂等出厂预置每日 03:00 的 `每日记忆整理（AutoDream）` 自动化任务并固定复用专属梦境会话；客户端精准裁剪「自动化任务」空态推荐卡片，仅保留「每日简报」与「每周回顾」）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口已全部实装，彻底移除旧占位层；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`）
   - `install-community-plugins.ps1`：一键初始化/修复 8 个官方内置实验包、社区市场源与预置社区插件（支持 `-Force`）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
@@ -34,7 +35,7 @@
 
 ## 开箱即用插件生态（自动首启初始化）
 
-首次运行 `start-desktop.bat` / `start-web.bat`（或单独执行 `MainBranche\install-community-plugins.ps1`）时，会自动完成以下初始化，并通过 `.dsh-home/xiahua-profile-seed.json` 保证幂等（**绝不覆盖用户后续在界面上的手动启停或源修改**）：
+首次运行 `start-desktop.bat` / `start-web.bat`（或单独执行 `MainBranche\install-community-plugins.ps1`）时，所有用户可写数据均统一收拢在 Windows 用户数据目录 `C:\Users\<用户名>\AppData\Roaming\XiaHua\`（升级 EXE 安装包不丢数据，不污染源码或安装目录，也不与老版 `xiahua-excel-lite` 共用 Chromium 缓存）；通过 `dsh-home/xiahua-profile-seed.json` 保证以下首启初始化幂等（**绝不覆盖用户后续在界面上的手动启停或源修改**）：
 
 - **默认启用的 8 个官方内置可选插件**：`plugin-market-bundle`（发现页）、`client-ui-connectors`（连接器）、`auto-review`（自动授权审查）、`client-ui-sidechat`（侧栏分支对话）、`session-search`（跨历史会话搜索）、`session-titles-bundle`（随对话自动更新标题）、`cua-bundle`（Windows 自动电脑操作 CUA）、`session-auto-resume`（重启续跑）。
 - **预置社区插件市场源（插件 → 发现）**：优先 `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`，备用 `https://dshmarket.com/index.json`。
