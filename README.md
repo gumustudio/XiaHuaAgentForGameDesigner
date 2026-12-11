@@ -19,7 +19,7 @@
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
   - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
-  - `xiahua/plugins/xiahua-settings/`：原生设置双端插件（在 DeepSeek Harness 设置面板内注册「游戏项目」与「策划表格」两个页签，管理多项目 Profile、核心目录、快搜预热与表格简洁模式，全部持久化在本地 `.dsh-home/xiahua-settings.json`，不入 Git 库）
+  - `xiahua/plugins/xiahua-settings/`：原生设置与分支工作区联动双端插件（在设置面板注册「游戏项目」与「策划表格」页签；宿主侧实时对账 `workspaceRegistry`，将项目分支环境自动同步置顶至左侧「工作区」、自动清理内部 `deepseek-harness` 残留目录并对受管工作区施加前后端双重不可删/不可改名保护；前端右键菜单补充「在游戏项目设置中管理」，切换受管分支会话或点击 `+ 新建会话` 时自动联动切换顶栏环境与右侧表格树）
   - `xiahua/plugins/xiahua-about/`：原生「关于」与 GitHub Releases 自动更新双端插件（在设置面板注册「关于」页签，展示产品能力、实时内核版本与双轨许可声明；内置启动延迟检查 + 定期后台检测、SemVer/预发布版本比对、流式进度下载与 SHA-256 校验，并支持一键启动安装包安装）
   - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管内置 `xiahua/skills/` 与用户 `.dsh-home/xiahua-skills/` 双层目录、独立状态持久化、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
   - `xiahua/plugins/xiahua-browser/`：双端原生浏览器插件（界面侧启用并桥接 DSH 原生 `ui-sidebar-browser` 右侧浏览器与顶栏 `🌐` 按钮；AI 侧自动探测本机 Chrome / Edge 挂载 DSH 内置 Playwright MCP 浏览器工具并在缺失 Chromium 时安全降级，同时提供 `xiahua_open_browser` 工具将网页实时弹到右侧栏）

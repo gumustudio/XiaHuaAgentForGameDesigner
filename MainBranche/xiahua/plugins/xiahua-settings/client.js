@@ -1,4 +1,4 @@
-/* global window, document, fetch */
+/* global window, document, fetch, EventSource */
 /**
  * 虾滑 V2 原生设置插件 — DeepSeek Harness 客户端模块（./client）。
  *
@@ -83,13 +83,22 @@ window.__ModuleLoader__.load({
         storagePath: '',
         settings: null,
         activeProfile: null,
+        managedWorkspaces: { profileToWorkspace: {}, workspaceToProfile: {}, managedWorkspaceIds: [] },
         dirStatus: { excelExists: false, projectExists: false, flowchartExists: false },
         tablesScan: { folder: '', exists: false, loading: false, files: [], truncated: false },
       }
       const listeners = new Set()
+      const managedListeners = new Set()
+      let managedSignature = ''
+
       const emit = () => {
         for (const fn of listeners) {
           try { fn(state) } catch { /* ignore */ }
+        }
+      }
+      const emitManaged = () => {
+        for (const fn of [...managedListeners]) {
+          try { fn() } catch { /* ignore */ }
         }
       }
       const setState = (patch) => {
@@ -98,6 +107,19 @@ window.__ModuleLoader__.load({
       }
 
       const applySnapshot = (data) => {
+        const nextManaged = data.managedWorkspaces && typeof data.managedWorkspaces === 'object'
+          ? {
+            profileToWorkspace: { ...(data.managedWorkspaces.profileToWorkspace || {}) },
+            workspaceToProfile: { ...(data.managedWorkspaces.workspaceToProfile || {}) },
+            managedWorkspaceIds: Array.isArray(data.managedWorkspaces.managedWorkspaceIds)
+              ? [...data.managedWorkspaces.managedWorkspaceIds]
+              : [],
+          }
+          : state.managedWorkspaces
+        const nextSig = JSON.stringify(nextManaged.workspaceToProfile)
+        const managedChanged = nextSig !== managedSignature
+        managedSignature = nextSig
+
         setState({
           loaded: true,
           loading: false,
@@ -105,8 +127,12 @@ window.__ModuleLoader__.load({
           storagePath: data.storagePath || state.storagePath,
           settings: data.settings,
           activeProfile: data.activeProfile,
+          managedWorkspaces: nextManaged,
           dirStatus: data.dirStatus || state.dirStatus,
         })
+        if (managedChanged) {
+          emitManaged()
+        }
         try {
           window.dispatchEvent(new window.CustomEvent('xiahua:settings-changed', { detail: data.activeProfile || null }))
         } catch { /* ignore */ }
@@ -165,12 +191,36 @@ window.__ModuleLoader__.load({
         })
       }
 
+      const isManagedWorkspace = (workspaceId) => {
+        const id = String(workspaceId || '').trim()
+        if (!id) return false
+        return Object.prototype.hasOwnProperty.call(state.managedWorkspaces.workspaceToProfile, id)
+      }
+
+      const getProfileIdForWorkspace = (workspaceId) => {
+        const id = String(workspaceId || '').trim()
+        if (!id) return ''
+        return state.managedWorkspaces.workspaceToProfile[id] || ''
+      }
+
+      const managedObservable = {
+        getSnapshot: () => managedSignature,
+        subscribe: (fn) => {
+          managedListeners.add(fn)
+          return () => { managedListeners.delete(fn) }
+        },
+      }
+
       return {
         getSnapshot: () => state,
         subscribe: (fn) => {
           listeners.add(fn)
           return () => { listeners.delete(fn) }
         },
+        applySnapshot,
+        isManagedWorkspace,
+        getProfileIdForWorkspace,
+        managedObservable,
         load,
         mutate,
         scanTables,
@@ -1305,6 +1355,210 @@ window.__ModuleLoader__.load({
           }
         }
       }, 'xiahua-settings: bridge')
+
+      // 4. SSE 订阅宿主对账与分支映射变更，确保受管工作区集合实时同步到客户端
+      ctx.effect(() => {
+        if (typeof EventSource === 'undefined') return undefined
+        let es = null
+        let closed = false
+        let retryTimer = null
+        const connect = () => {
+          if (closed) return
+          try {
+            es = new EventSource(`${API_BASE}/events`)
+            es.onmessage = (ev) => {
+              try {
+                const payload = JSON.parse(ev.data)
+                if (payload && payload.settings) {
+                  store.applySnapshot(payload)
+                }
+              } catch { /* ignore */ }
+            }
+            es.onerror = () => {
+              try { es?.close() } catch { /* ignore */ }
+              es = null
+              if (!closed) retryTimer = setTimeout(connect, 3000)
+            }
+          } catch { /* ignore */ }
+        }
+        connect()
+        return () => {
+          closed = true
+          if (retryTimer) clearTimeout(retryTimer)
+          try { es?.close() } catch { /* ignore */ }
+        }
+      }, 'xiahua-settings: sse sync')
+
+      // 5. 前端菜单级保护：包装 remoteAccess.source，对受管分支工作区的 workspace/delete 与 workspace/rename 返回 false
+      ctx.inject(['remoteAccess'], (raCtx) => {
+        raCtx.effect(() => {
+          const ra = raCtx.remoteAccess
+          if (!ra || typeof ra.source !== 'function') return undefined
+          const origSource = ra.source
+          const wrappedCache = new Map()
+
+          const wrappedSource = function (kind, id, action) {
+            const base = origSource.call(this, kind, id, action)
+            if (kind === 'workspace' && (action === 'workspace/delete' || action === 'workspace/rename')) {
+              const cacheKey = `${String(id)}\u0000${String(action)}`
+              let obs = wrappedCache.get(cacheKey)
+              if (!obs) {
+                obs = {
+                  getSnapshot: () => (store.isManagedWorkspace(id) ? false : base.getSnapshot()),
+                  subscribe: (listener) => {
+                    const unsubBase = base.subscribe(listener)
+                    const unsubManaged = store.managedObservable.subscribe(listener)
+                    return () => {
+                      unsubBase()
+                      unsubManaged()
+                    }
+                  },
+                }
+                wrappedCache.set(cacheKey, obs)
+              }
+              return obs
+            }
+            return base
+          }
+
+          try {
+            ra.source = wrappedSource
+          } catch {
+            return undefined
+          }
+
+          return () => {
+            try {
+              if (ra.source === wrappedSource) {
+                ra.source = origSource
+              }
+            } catch { /* ignore */ }
+            wrappedCache.clear()
+          }
+        }, 'xiahua-settings: managed workspace access guard')
+      })
+
+      // 6. 受管分支工作区右键 /「...」菜单补充「在游戏项目设置中管理」入口
+      ctx.effect(() => ctx.slots.inject('contextMenu.icon', () => ctx.slots.register(
+        { name: 'contextMenu.icon', key: 'xiahua.workspace.settings' },
+        ProjectNavIcon,
+      )), 'xiahua-settings: context menu icon')
+
+      ctx.inject(['contextMenus'], (cmCtx) => {
+        cmCtx.effect(() => cmCtx.contextMenus.register({
+          id: 'xiahua.workspace.manageInSettings',
+          target: 'workspace',
+          order: 350,
+          observe: () => [store.managedObservable],
+          resolve: ({ workspaceId }) => {
+            if (!store.isManagedWorkspace(workspaceId)) return []
+            return [{
+              id: 'manage-in-settings',
+              label: '在游戏项目设置中管理',
+              icon: { key: 'xiahua.workspace.settings' },
+              separatorBefore: true,
+              run: () => {
+                window.__XIAHUA_SETTINGS_BRIDGE__?.openSettingsTab(SECTION_PROJECT_ID)
+              },
+            }]
+          },
+        }), 'xiahua-settings: workspace manage menu item')
+      })
+
+      // 7. 分支工作区 <-> 当前激活项目环境自动联动（切换会话或点「+ 新建会话」时自动切齐活跃分支）
+      let switchingToProfileId = ''
+      const syncProfileForWorkspace = (workspaceId) => {
+        const targetProfileId = store.getProfileIdForWorkspace(workspaceId)
+        if (!targetProfileId) return
+        const activeId = store.getSnapshot().activeProfile?.id || ''
+        if (targetProfileId === activeId || switchingToProfileId === targetProfileId) return
+        switchingToProfileId = targetProfileId
+        void store.mutate('profile/switch', { profileId: targetProfileId })
+          .catch(() => { /* ignore transient network error */ })
+          .finally(() => {
+            if (switchingToProfileId === targetProfileId) switchingToProfileId = ''
+          })
+      }
+
+      const normPath = (p) => String(p || '').trim().replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+      ctx.inject(['sessions', 'workspaces'], (navCtx) => {
+        navCtx.effect(() => {
+          let initialized = false
+          let lastObservedKey = ''
+
+          const checkMainSession = () => {
+            const sSnap = navCtx.sessions?.list?.getSnapshot?.()
+            const wSnap = navCtx.workspaces?.list?.getSnapshot?.()
+            if (!sSnap?.byId || !Array.isArray(wSnap?.items)) return
+            let row = Object.values(sSnap.byId).find((r) => (r?.retainedBy?.mainView ?? 0) > 0)
+            if (!row) {
+              if (!initialized) initialized = true
+              lastObservedKey = ''
+              return
+            }
+            const seen = new Set()
+            while ((row?.origin === 'subagent' || row?.origin === 'side') && row.parentId && !seen.has(row.id)) {
+              seen.add(row.id)
+              const parent = sSnap.byId[row.parentId]
+              if (!parent) break
+              row = parent
+            }
+            let ownerWs = wSnap.items.find((ws) => Array.isArray(ws.sessionIds) && ws.sessionIds.includes(row.id))
+            if (!ownerWs && row.cwd) {
+              const rowCwd = normPath(row.cwd)
+              ownerWs = wSnap.items.find((ws) => normPath(ws.path) === rowCwd)
+            }
+            const wid = ownerWs ? String(ownerWs.workspaceId) : ''
+            const nextKey = `${String(row.id)}:${wid}`
+            if (!initialized) {
+              initialized = true
+              lastObservedKey = nextKey
+              return
+            }
+            if (nextKey === lastObservedKey) return
+            lastObservedKey = nextKey
+            if (wid) {
+              syncProfileForWorkspace(wid)
+            }
+          }
+
+          const unsubS = navCtx.sessions.list.subscribe(checkMainSession)
+          const unsubW = navCtx.workspaces.list.subscribe(checkMainSession)
+          checkMainSession()
+          return () => {
+            unsubS()
+            unsubW()
+          }
+        }, 'xiahua-settings: session-workspace profile sync')
+      })
+
+      ctx.inject(['uiWorkspace'], (uiCtx) => {
+        uiCtx.effect(() => {
+          const uiWs = uiCtx.uiWorkspace
+          if (!uiWs) return undefined
+          const restorers = []
+          for (const method of ['startSession', 'openWorkspace']) {
+            if (typeof uiWs[method] !== 'function') continue
+            const orig = uiWs[method]
+            const wrapped = function (workspaceId, ...rest) {
+              if (workspaceId && store.isManagedWorkspace(workspaceId)) {
+                syncProfileForWorkspace(workspaceId)
+              }
+              return orig.call(this, workspaceId, ...rest)
+            }
+            try {
+              uiWs[method] = wrapped
+              restorers.push(() => {
+                try { if (uiWs[method] === wrapped) uiWs[method] = orig } catch { /* ignore */ }
+              })
+            } catch { /* ignore */ }
+          }
+          return () => {
+            for (const r of restorers.reverse()) r()
+          }
+        }, 'xiahua-settings: uiWorkspace startSession linkage')
+      })
     }
 
     exports.inject = inject

@@ -12,6 +12,7 @@ import { randomUUID } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { createBranchWorkspaceSync } from './workspace-sync.ts'
 
 export const name = 'xiahua-settings'
 
@@ -56,6 +57,7 @@ export interface XiaHuaSettingsData {
   version: 1
   activeProfileId: string
   profiles: XiaHuaProfile[]
+  workspaceMap?: Record<string, string>
 }
 
 const DEFAULT_SIMPLE_MODE: SimpleModeConfig = {
@@ -315,34 +317,51 @@ export function apply(ctx: any): void {
         const profiles = rawProfiles.map((p: any, idx: number) => normalizeProfile(p, idx))
         const activeId = cleanString(parsed?.activeProfileId)
         const activeExists = profiles.some((p: XiaHuaProfile) => p.id === activeId)
+        const rawMap = parsed?.workspaceMap && typeof parsed.workspaceMap === 'object' ? parsed.workspaceMap : {}
+        const workspaceMap: Record<string, string> = {}
+        for (const [k, v] of Object.entries(rawMap as Record<string, unknown>)) {
+          const ck = cleanString(k)
+          const cv = cleanString(v)
+          if (ck && cv) workspaceMap[ck] = cv
+        }
         return {
           version: 1,
           activeProfileId: activeExists ? activeId : profiles[0].id,
           profiles,
+          workspaceMap,
         }
       }
     } catch {
       // Fall back to clean default state if file is unreadable
     }
     const def = createDefaultProfile()
-    return { version: 1, activeProfileId: def.id, profiles: [def] }
+    return { version: 1, activeProfileId: def.id, profiles: [def], workspaceMap: {} }
   }
 
   let state: XiaHuaSettingsData = loadData()
+  const sseClients = new Set<any>()
 
   const saveData = (next: XiaHuaSettingsData): XiaHuaSettingsData => {
     const dir = resolve(storagePath, '..')
     if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    const normalizedNext: XiaHuaSettingsData = {
+      version: 1,
+      activeProfileId: next.activeProfileId,
+      profiles: next.profiles,
+      workspaceMap: next.workspaceMap ?? state.workspaceMap ?? {},
+    }
     const tmpPath = `${storagePath}.${process.pid}.tmp`
-    writeFileSync(tmpPath, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
+    writeFileSync(tmpPath, `${JSON.stringify(normalizedNext, null, 2)}\n`, 'utf8')
     renameSync(tmpPath, storagePath)
-    state = next
+    state = normalizedNext
     return state
   }
 
   const getActiveProfile = (): XiaHuaProfile => {
     return state.profiles.find((p) => p.id === state.activeProfileId) || state.profiles[0]
   }
+
+  let workspaceSync: ReturnType<typeof createBranchWorkspaceSync>
 
   const buildSnapshot = () => {
     const activeProfile = getActiveProfile()
@@ -351,12 +370,37 @@ export function apply(ctx: any): void {
       storagePath,
       settings: state,
       activeProfile,
+      managedWorkspaces: workspaceSync
+        ? workspaceSync.getManagedWorkspaces()
+        : { profileToWorkspace: {}, workspaceToProfile: {}, managedWorkspaceIds: [] },
       dirStatus: {
         excelExists: dirExists(activeProfile.excelFolder),
         projectExists: dirExists(activeProfile.projectFolder),
       },
     }
   }
+
+  const broadcastSnapshot = () => {
+    if (sseClients.size === 0) return
+    const line = `data: ${JSON.stringify({ type: 'snapshot', ...buildSnapshot() })}\n\n`
+    for (const client of [...sseClients]) {
+      try {
+        client.write(line)
+      } catch {
+        sseClients.delete(client)
+      }
+    }
+  }
+
+  workspaceSync = createBranchWorkspaceSync(ctx, {
+    getSettings: () => state,
+    persistWorkspaceMap: (workspaceMap) => {
+      saveData({ ...state, workspaceMap })
+    },
+    onChanged: () => {
+      broadcastSnapshot()
+    },
+  })
 
   // 确保首次运行时落盘一份干净的本地初始文件（位于 gitignored 的 .dsh-home 中）
   if (!existsSync(storagePath)) {
@@ -367,6 +411,8 @@ export function apply(ctx: any): void {
   const service = {
     getSettings: () => state,
     getActiveProfile,
+    getManagedWorkspaces: () => workspaceSync.getManagedWorkspaces(),
+    reconcileWorkspaces: () => workspaceSync.reconcile(state),
     storagePath,
   }
   ctx.provide('xiahuaSettings', service)
@@ -376,6 +422,24 @@ export function apply(ctx: any): void {
       const url = new URL(req.url || '/', 'http://127.0.0.1')
       const subPath = url.pathname.replace(/^\/xiahua\/settings\/?/, '').replace(/\/+$/, '')
       const method = String(req.method || 'GET').toUpperCase()
+
+      if (method === 'GET' && subPath === 'events') {
+        res.writeHead(200, {
+          'content-type': 'text/event-stream; charset=utf-8',
+          'cache-control': 'no-cache, no-transform',
+          connection: 'keep-alive',
+        })
+        res.write(`data: ${JSON.stringify({ type: 'snapshot', ...buildSnapshot() })}\n\n`)
+        sseClients.add(res)
+        const keepalive = setInterval(() => {
+          try { res.write(': ping\n\n') } catch { clearInterval(keepalive); sseClients.delete(res) }
+        }, 25_000)
+        req.on('close', () => {
+          clearInterval(keepalive)
+          sseClients.delete(res)
+        })
+        return
+      }
 
       if (method === 'GET' && subPath === '') {
         sendJson(res, 200, buildSnapshot())
@@ -432,10 +496,12 @@ export function apply(ctx: any): void {
           updatedAt: new Date().toISOString(),
         }
         saveData({
-          version: 1,
+          ...state,
           activeProfileId: nextProfile.id,
           profiles: [...state.profiles, nextProfile],
         })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -447,6 +513,8 @@ export function apply(ctx: any): void {
           return
         }
         saveData({ ...state, activeProfileId: profileId })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -466,6 +534,8 @@ export function apply(ctx: any): void {
           p.id === profileId ? { ...p, name: newName, updatedAt: new Date().toISOString() } : p,
         )
         saveData({ ...state, profiles })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -492,6 +562,8 @@ export function apply(ctx: any): void {
         }
         const profiles = state.profiles.map((p) => (p.id === profileId ? updated : p))
         saveData({ ...state, profiles })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -518,6 +590,8 @@ export function apply(ctx: any): void {
         }
         const profiles = state.profiles.map((p) => (p.id === targetProfileId ? updated : p))
         saveData({ ...state, activeProfileId: targetProfileId, profiles })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -530,7 +604,9 @@ export function apply(ctx: any): void {
         }
         const remaining = state.profiles.filter((p) => p.id !== profileId)
         const nextActiveId = state.activeProfileId === profileId ? remaining[0].id : state.activeProfileId
-        saveData({ version: 1, activeProfileId: nextActiveId, profiles: remaining })
+        saveData({ ...state, activeProfileId: nextActiveId, profiles: remaining })
+        await workspaceSync.reconcile(state)
+        broadcastSnapshot()
         sendJson(res, 200, buildSnapshot())
         return
       }
@@ -582,12 +658,21 @@ export function apply(ctx: any): void {
 
   ctx.inject(['webServer'], (webCtx: any) => {
     webCtx.effect(
-      () => webCtx.webServer.register({
-        kind: 'prefix',
-        path: '/xiahua/settings',
-        auth: 'required',
-        handler: handleApi,
-      }),
+      () => {
+        const dispose = webCtx.webServer.register({
+          kind: 'prefix',
+          path: '/xiahua/settings',
+          auth: 'required',
+          handler: handleApi,
+        })
+        return () => {
+          for (const client of [...sseClients]) {
+            try { client.end() } catch { /* ignore */ }
+          }
+          sseClients.clear()
+          dispose()
+        }
+      },
       'xiahua-settings: http api',
     )
   })
