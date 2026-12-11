@@ -37,6 +37,7 @@
     btnOpenBrowser: document.getElementById('btn-open-browser'),
     btnQuitApp: document.getElementById('btn-quit-app'),
     modalBackdrop: document.getElementById('modal-backdrop'),
+    modalCard: document.querySelector('#modal-backdrop .modal-card'),
     modalTitle: document.getElementById('modal-title'),
     modalBody: document.getElementById('modal-body'),
     modalClose: document.getElementById('modal-close'),
@@ -61,6 +62,7 @@
     smokeSettingsTab: '',
     smokeSkillsPanel: false,
     smokeSlashSkills: false,
+    smokeHelpModal: false,
   };
   let loadedDshUrl = '';
   let webviewNotifiedReady = false;
@@ -87,14 +89,16 @@
       .replace(/"/g, '&quot;');
   }
 
-  function openModal(title, htmlContent) {
+  function openModal(title, htmlContent, opts = {}) {
     els.modalTitle.textContent = title;
     els.modalBody.innerHTML = htmlContent;
+    els.modalCard?.classList.toggle('is-wide', Boolean(opts.wide));
     els.modalBackdrop.classList.remove('hidden');
   }
 
   function closeModal() {
     els.modalBackdrop.classList.add('hidden');
+    els.modalCard?.classList.remove('is-wide');
   }
 
   function loadTablesEditorAssets() {
@@ -381,6 +385,16 @@
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
       startDshSync();
+      if (appMeta.smokeHelpModal) {
+        setTimeout(() => {
+          openQuickStartGuide();
+          if (!webviewNotifiedReady) {
+            webviewNotifiedReady = true;
+            api?.notifyWebviewReady();
+          }
+        }, 600);
+        return;
+      }
       if (appMeta.smokeSkillsPanel) {
         const pollSkills = (attemptsLeft) => {
           invokeDshTablesBridge(`(() => {
@@ -1068,26 +1082,173 @@
     openDshSettingsTab('xiahua-game-project');
   });
 
-  els.btnHelp.addEventListener('click', () => {
+  async function openDshSkillsPanel() {
+    if (currentMode !== 'chat') setMode('chat');
+    const res = await invokeDshTablesBridge(`(() => {
+      const kb = window.__XIAHUA_SKILLS_BRIDGE__;
+      if (!kb) return { ok: false, reason: 'bridge-missing' };
+      return kb.openPanel();
+    })()`);
+    if (!res?.ok) {
+      showToast('正在等待技能面板就绪，也可点击左侧「技能」打开');
+    }
+  }
+
+  function openQuickStartGuide() {
     openModal(
-      '虾滑 V2 架构说明（DeepSeek Harness 原生插件模式）',
+      '快速上手',
       `
-      <div class="modal-kv-list">
-        <div class="modal-kv">
-          <div class="modal-kv-label">已融入 DeepSeek Harness</div>
-          <div class="modal-kv-val">左侧会话/插件/技能/自动化 + 中央主对话 + 右上角独立「策划表格」按钮与独立右侧停靠面板（直接扫描项目表格目录，与 DSH 原生右侧边栏完全解耦）+ 左下角「设置」原生页签（游戏项目、策划表格）。</div>
+      <div class="guide-root" data-testid="xiahua-quickstart-guide">
+        <div>
+          <div class="guide-section-head">
+            <div class="guide-section-title">界面分区</div>
+            <span class="guide-section-hint">悬停联动高亮</span>
+          </div>
+          <div class="guide-map">
+            <div class="guide-wireframe" aria-label="虾滑工作台界面示意图">
+              <div class="wf-zone wf-top" data-zone="top">
+                <span class="wf-badge">1</span>
+                <div class="wf-top-pills">
+                  <span class="wf-pill"></span>
+                  <span class="wf-pill is-wide"></span>
+                  <span class="wf-pill"></span>
+                </div>
+                <span class="wf-dot-green"></span>
+              </div>
+              <div class="wf-body">
+                <div class="wf-zone wf-col" data-zone="left">
+                  <span class="wf-badge">2</span>
+                  <span class="wf-bar w-80"></span>
+                  <span class="wf-bar w-60"></span>
+                  <span class="wf-bar w-80"></span>
+                  <span class="wf-bar w-45"></span>
+                </div>
+                <div class="wf-zone wf-center" data-zone="center">
+                  <div style="display:flex;align-items:center;justify-content:space-between;">
+                    <span class="wf-badge">3</span>
+                    <span class="wf-bar w-45"></span>
+                  </div>
+                  <div class="wf-chat-bubbles">
+                    <span class="wf-bubble is-me"></span>
+                    <span class="wf-bubble"></span>
+                  </div>
+                  <div class="wf-composer">
+                    <span>/ 唤起技能</span>
+                    <span>↑</span>
+                  </div>
+                </div>
+                <div class="wf-zone wf-col" data-zone="right">
+                  <span class="wf-badge">4</span>
+                  <span class="wf-bar w-80"></span>
+                  <span class="wf-bar"></span>
+                  <span class="wf-bar w-60"></span>
+                  <span class="wf-bar w-80"></span>
+                </div>
+              </div>
+            </div>
+
+            <div class="guide-legend">
+              <div class="guide-legend-item" data-zone="top">
+                <span class="wf-badge">1</span>
+                <div>
+                  <div class="guide-legend-title">顶栏切换与快搜</div>
+                  <div class="guide-legend-desc">切换项目分支、对话 / 表格 / 流程图 / 浏览器</div>
+                </div>
+              </div>
+              <div class="guide-legend-item" data-zone="left">
+                <span class="wf-badge">2</span>
+                <div>
+                  <div class="guide-legend-title">左侧导航与工作区</div>
+                  <div class="guide-legend-desc">管理分支会话、插件、技能、定时任务与设置</div>
+                </div>
+              </div>
+              <div class="guide-legend-item" data-zone="center">
+                <span class="wf-badge">3</span>
+                <div>
+                  <div class="guide-legend-title">中央主工作区</div>
+                  <div class="guide-legend-desc">AI 策划对话助手，或切换至独立表格工作台</div>
+                </div>
+              </div>
+              <div class="guide-legend-item" data-zone="right">
+                <span class="wf-badge">4</span>
+                <div>
+                  <div class="guide-legend-title">右侧辅助面板</div>
+                  <div class="guide-legend-desc">浏览项目表格树（双击开表）、流程图与网页</div>
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">设置与环境管理入口</div>
-          <div class="modal-kv-val">点击左上角「当前配置」或左下角「设置」即可配置多项目环境（Profile）、项目核心目录、快搜预热索引与表格简洁模式（全部本地持久化在 .dsh-home/xiahua-settings.json，不入 Git 库）。</div>
+
+        <div>
+          <div class="guide-section-title">三步开始使用</div>
+          <div class="guide-steps">
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-num">01</span>
+                <span class="guide-step-title">绑定项目目录</span>
+              </div>
+              <div class="guide-step-desc">配置表格与工程目录，自动同步分支并识别引擎。</div>
+              <button type="button" class="guide-step-link" data-guide-action="settings-project">去配置 →</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-num">02</span>
+                <span class="guide-step-title">查表与安全改表</span>
+              </div>
+              <div class="guide-step-desc">跨表秒查数值引用，AI 改表附对比卡并支持撤回。</div>
+              <button type="button" class="guide-step-link" data-guide-action="mode-tables">打开表格 →</button>
+            </div>
+            <div class="guide-step">
+              <div class="guide-step-head">
+                <span class="guide-step-num">03</span>
+                <span class="guide-step-title">调用技能与画布</span>
+              </div>
+              <div class="guide-step-desc">输入 / 唤起引擎技能，右侧协同画流程图与看网页。</div>
+              <button type="button" class="guide-step-link" data-guide-action="panel-skills">查看技能 →</button>
+            </div>
+          </div>
         </div>
-        <div class="modal-kv">
-          <div class="modal-kv-label">独立表格工作台（M1 已接入）</div>
-          <div class="modal-kv-val">顶栏「表格」入口为完全独立的 Univer 官方开源工作台（与 DSH 对话区互不耦合，切换保留编辑与滚动状态），支持从右侧表格树双击打开、多表标签、安全备份写回、磁盘变更自动刷新、「最近打开」与「只看自己」视图筛选。</div>
+
+        <div class="guide-tips">
+          <div class="guide-tip"><kbd class="guide-kbd">/</kbd><span>输入框快捷唤起策划技能</span></div>
+          <div class="guide-tip"><kbd class="guide-kbd">双击表名</kbd><span>从右侧表格树直接打开编辑</span></div>
+          <div class="guide-tip"><kbd class="guide-kbd">Ctrl + S</kbd><span>保存表格并自动生成回退快照</span></div>
+          <div class="guide-tip"><kbd class="guide-kbd">只看自己</kbd><span>填署名后一键筛选你负责的行</span></div>
         </div>
       </div>
-      `
+      `,
+      { wide: true }
     );
+
+    // 示意图 <-> 图例悬停联动
+    const zoneEls = Array.from(els.modalBody.querySelectorAll('[data-zone]'));
+    const setHotZone = (zone) => {
+      zoneEls.forEach((el) => el.classList.toggle('is-hot', Boolean(zone) && el.dataset.zone === zone));
+    };
+    zoneEls.forEach((el) => {
+      el.addEventListener('mouseenter', () => setHotZone(el.dataset.zone));
+      el.addEventListener('mouseleave', () => setHotZone(''));
+    });
+
+    // 快捷跳转动作
+    els.modalBody.querySelectorAll('[data-guide-action]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const action = btn.dataset.guideAction;
+        closeModal();
+        if (action === 'settings-project') {
+          void openDshSettingsTab('xiahua-game-project');
+        } else if (action === 'mode-tables') {
+          setMode('tables');
+        } else if (action === 'panel-skills') {
+          void openDshSkillsPanel();
+        }
+      });
+    });
+  }
+
+  els.btnHelp.addEventListener('click', () => {
+    openQuickStartGuide();
   });
 
   // Status popover events

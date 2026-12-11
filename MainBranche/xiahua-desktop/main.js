@@ -51,6 +51,7 @@ const SMOKE_NEW_CHAT = process.argv.includes('--smoke-new-chat');
 const SMOKE_SETTINGS_TAB = parseArgValue('--smoke-settings-tab');
 const SMOKE_SKILLS_PANEL = process.argv.includes('--smoke-skills-panel');
 const SMOKE_SLASH_SKILLS = process.argv.includes('--smoke-slash-skills');
+const SMOKE_HELP_MODAL = process.argv.includes('--smoke-help-modal');
 const SMOKE_TABLES_EDITOR = parseArgValue('--smoke-tables-editor');
 const SMOKE_FLOW_BROWSER = parseArgValue('--smoke-flow-browser');
 const EXTERNAL_DSH_URL = parseArgValue('--dsh-url') || process.env.XIAHUA_DSH_URL || '';
@@ -479,6 +480,7 @@ ipcMain.handle('xiahua:get-meta', () => ({
   smokeSettingsTab: SMOKE_SETTINGS_TAB,
   smokeSkillsPanel: SMOKE_SKILLS_PANEL,
   smokeSlashSkills: SMOKE_SLASH_SKILLS,
+  smokeHelpModal: SMOKE_HELP_MODAL,
 }));
 
 ipcMain.handle('xiahua:open-external', async (_event, targetUrl) => {
