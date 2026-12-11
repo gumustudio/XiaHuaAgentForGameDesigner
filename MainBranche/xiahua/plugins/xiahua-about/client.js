@@ -25,14 +25,8 @@ window.__ModuleLoader__.load({
     function AboutNavIcon({ size = 16 }) {
       return h(
         'svg',
-        {
-          width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('circle', { cx: '8', cy: '8', r: '6' }),
-        h('path', { d: 'M8 7.2v3.6' }),
-        h('circle', { cx: '8', cy: '5', r: '0.6', fill: 'currentColor', stroke: 'none' }),
+        { width: size, height: size, 'data-icon': 'dsw-icon-info-outline-regular', 'aria-hidden': 'true' },
+        h('use', { href: '#dsw-icon-info-outline-regular' }),
       )
     }
 
@@ -789,10 +783,10 @@ window.__ModuleLoader__.load({
 .xha-card {
   display: flex;
   flex-direction: column;
-  padding: 4px 16px;
-  border-radius: var(--dsw-radius-lg);
-  background: var(--dsw-specific-card-fill, var(--dsw-alias-bg-layer-1));
-  border: 1px solid var(--dsw-alias-border-l1);
+  padding: 2px 16px;
+  border-radius: var(--dsw-radius-xl, 16px);
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-1));
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
 }
 .xha-card-compact {
   padding: 2px 16px;
