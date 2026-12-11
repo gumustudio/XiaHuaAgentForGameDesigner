@@ -11,14 +11,20 @@
     <!-- 顶部栏：与 DeepSeek Harness 视觉规范统一的精简顶栏 -->
     <header class="top-header">
       <div class="header-left">
-        <button id="btn-config" class="pill-btn" type="button" title="打开 DeepSeek Harness「游戏项目」设置页">
-          <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2.2" y="2.5" width="5.6" height="11" rx="1" />
-            <path d="M7.8 6.2h5.2a1 1 0 0 1 1 1v6.3H7.8" />
-            <path d="M4.2 5h1.6M4.2 7.5h1.6M4.2 10h1.6M10 9h1.6M10 11.2h1.6" />
+        <div id="branch-switcher" class="branch-switcher is-static" title="当前分支">
+          <svg class="branch-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="4.8" cy="3.6" r="1.5" />
+            <circle cx="4.8" cy="12.4" r="1.5" />
+            <circle cx="11.4" cy="5.8" r="1.5" />
+            <path d="M4.8 5.1v5.8M11.4 7.3c0 2.3-1.9 3.1-6.6 3.1" />
           </svg>
-          <span id="config-btn-label" class="pill-btn-label">当前配置</span>
-        </button>
+          <span id="branch-label" class="branch-label">默认环境</span>
+          <svg id="branch-chevron" class="branch-chevron hidden" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M4.5 6.2 8 9.8l3.5-3.6" />
+          </svg>
+        </div>
+
+        <span class="header-left-sep" aria-hidden="true"></span>
 
         <button id="btn-help" class="icon-btn" type="button" title="快速上手指南">
           <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
@@ -115,6 +121,9 @@
       </main>
     </div>
   </div>
+
+  <!-- 分支切换下拉浮层（仅多分支时启用） -->
+  <div id="branch-dropdown-menu" class="branch-menu hidden" role="menu" aria-label="切换项目分支"></div>
 
   <!-- 本地引擎状态浮窗 -->
   <div id="dsh-popover" class="popover hidden" role="dialog" aria-label="本地 AI 引擎状态">

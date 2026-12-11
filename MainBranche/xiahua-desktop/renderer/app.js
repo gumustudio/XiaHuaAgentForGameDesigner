@@ -3,8 +3,10 @@
 
   const els = {
     // Header
-    btnConfig: document.getElementById('btn-config'),
-    configBtnLabel: document.getElementById('config-btn-label'),
+    branchSwitcher: document.getElementById('branch-switcher'),
+    branchLabel: document.getElementById('branch-label'),
+    branchChevron: document.getElementById('branch-chevron'),
+    branchDropdownMenu: document.getElementById('branch-dropdown-menu'),
     btnHelp: document.getElementById('btn-help'),
     headerTableSearch: document.getElementById('header-table-search'),
     headerSearchDropdown: document.getElementById('header-search-dropdown'),
@@ -63,6 +65,7 @@
     smokeSkillsPanel: false,
     smokeSlashSkills: false,
     smokeHelpModal: false,
+    smokeBranchDropdown: false,
   };
   let loadedDshUrl = '';
   let webviewNotifiedReady = false;
@@ -71,6 +74,10 @@
   let tablesEditor = null;
   let tablesBundlePromise = null;
   let cachedProjectTables = null;
+  let branchState = { loaded: false, activeProfileId: '', activeProfile: null, profiles: [] };
+  let branchStateSig = '';
+  let branchMenuOpen = false;
+  let branchSwitching = false;
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -206,19 +213,29 @@
     }
   }
 
-  // 自动同步 DSH 的深浅主题（联动 Univer darkMode）+ 活跃项目环境名 + 右侧「流程图 / 浏览器」激活态
+  // 自动同步 DSH 的深浅主题（联动 Univer darkMode）+ 活跃项目分支状态 + 右侧「流程图 / 浏览器」激活态
   async function syncStateFromDsh() {
     const res = await invokeDshTablesBridge(`(() => {
       const isDark = Boolean(document.body && document.body.hasAttribute('data-ds-dark-theme'));
       const settingsBridge = window.__XIAHUA_SETTINGS_BRIDGE__;
-      const activeProfile = settingsBridge && typeof settingsBridge.getActiveProfile === 'function'
-        ? settingsBridge.getActiveProfile()
-        : null;
+      const profilesState = settingsBridge && typeof settingsBridge.getProfilesState === 'function'
+        ? settingsBridge.getProfilesState()
+        : (settingsBridge && typeof settingsBridge.getActiveProfile === 'function'
+          ? (() => {
+            const activeProfile = settingsBridge.getActiveProfile();
+            return {
+              loaded: Boolean(activeProfile),
+              activeProfileId: activeProfile?.id || '',
+              activeProfile,
+              profiles: activeProfile ? [activeProfile] : [],
+            };
+          })()
+          : null);
       const flowBridge = window.__XIAHUA_FLOWCHART_BRIDGE__;
       const flowchart = flowBridge && typeof flowBridge.getState === 'function' ? flowBridge.getState() : null;
       const browserBridge = window.__XIAHUA_BROWSER_BRIDGE__;
       const browser = browserBridge && typeof browserBridge.getState === 'function' ? browserBridge.getState() : null;
-      return { ok: true, isDark, activeProfile, flowchart, browser };
+      return { ok: true, isDark, profilesState, flowchart, browser };
     })()`);
     if (!res || !res.ok) return;
     const isDark = Boolean(res.isDark);
@@ -228,12 +245,173 @@
     const isBrowserActive = Boolean(currentMode === 'chat' && res.browser?.expanded && res.browser?.activeKind === 'browser');
     els.btnSidebarFlowchart?.classList.toggle('active', isFlowActive);
     els.btnSidebarBrowser?.classList.toggle('active', isBrowserActive);
-    if (els.configBtnLabel) {
-      const profileName = res.activeProfile?.name;
-      els.configBtnLabel.textContent = profileName ? `当前配置 · ${profileName}` : '当前配置';
-      els.btnConfig.title = profileName
-        ? `当前环境：${profileName}（点击打开「游戏项目」设置）`
-        : '打开 DeepSeek Harness「游戏项目」设置页';
+    if (res.profilesState) {
+      updateBranchSwitcherUI(res.profilesState);
+    }
+  }
+
+  function positionBranchMenu() {
+    if (!els.branchSwitcher || !els.branchDropdownMenu) return;
+    const rect = els.branchSwitcher.getBoundingClientRect();
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - 276));
+    els.branchDropdownMenu.style.left = `${Math.round(left)}px`;
+    els.branchDropdownMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
+  }
+
+  function closeBranchMenu() {
+    if (!branchMenuOpen) return;
+    branchMenuOpen = false;
+    els.branchDropdownMenu?.classList.add('hidden');
+    els.branchSwitcher?.classList.remove('is-open');
+    if (branchState.profiles.length > 1) {
+      els.branchSwitcher?.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function renderBranchMenu() {
+    if (!els.branchDropdownMenu) return;
+    if (branchSwitching) {
+      els.branchDropdownMenu.innerHTML = '<div class="branch-menu-status">正在切换分支...</div>';
+      return;
+    }
+    const profiles = branchState.profiles || [];
+    const activeId = branchState.activeProfileId;
+    const itemsHtml = profiles
+      .map((p) => {
+        const isActive = p.id === activeId;
+        const folderText = p.excelFolder || p.projectFolder || '未配置目录';
+        const checkSvg = isActive
+          ? '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5 6.6 11.6 12.6 4.8" /></svg>'
+          : '';
+        return `
+          <button
+            type="button"
+            class="branch-menu-item ${isActive ? 'is-active' : ''}"
+            role="menuitemradio"
+            aria-checked="${isActive ? 'true' : 'false'}"
+            data-branch-id="${escapeHtml(p.id)}"
+            title="${escapeHtml(folderText)}"
+          >
+            <span class="branch-menu-check">${checkSvg}</span>
+            <span class="branch-menu-main">
+              <span class="branch-menu-name">${escapeHtml(p.name)}</span>
+              <span class="branch-menu-path">${escapeHtml(folderText)}</span>
+            </span>
+          </button>
+        `;
+      })
+      .join('');
+
+    els.branchDropdownMenu.innerHTML = `
+      <div class="branch-menu-head">切换分支</div>
+      ${itemsHtml}
+      <div class="branch-menu-sep"></div>
+      <button type="button" class="branch-menu-manage" role="menuitem" data-branch-manage="1">
+        <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 4.5h10M3 8h10M3 11.5h10" />
+          <circle cx="5.5" cy="4.5" r="1.3" fill="var(--dsw-alias-bg-layer-2)" />
+          <circle cx="10.5" cy="8" r="1.3" fill="var(--dsw-alias-bg-layer-2)" />
+          <circle cx="6.5" cy="11.5" r="1.3" fill="var(--dsw-alias-bg-layer-2)" />
+        </svg>
+        <span>管理分支...</span>
+      </button>
+    `;
+  }
+
+  function openBranchMenu() {
+    if (branchState.profiles.length <= 1 || !els.branchDropdownMenu || !els.branchSwitcher) return;
+    els.dshPopover?.classList.add('hidden');
+    hideSearchDropdown();
+    branchMenuOpen = true;
+    renderBranchMenu();
+    positionBranchMenu();
+    els.branchDropdownMenu.classList.remove('hidden');
+    els.branchSwitcher.classList.add('is-open');
+    els.branchSwitcher.setAttribute('aria-expanded', 'true');
+  }
+
+  function toggleBranchMenu() {
+    if (branchState.profiles.length <= 1) return;
+    if (branchMenuOpen) {
+      closeBranchMenu();
+    } else {
+      openBranchMenu();
+    }
+  }
+
+  async function switchBranchProfile(profileId) {
+    if (branchSwitching) return;
+    if (!profileId || profileId === branchState.activeProfileId) {
+      closeBranchMenu();
+      return;
+    }
+    const target = branchState.profiles.find((p) => p.id === profileId);
+    branchSwitching = true;
+    renderBranchMenu();
+    try {
+      const serializedId = JSON.stringify(profileId);
+      const res = await invokeDshTablesBridge(`(async () => {
+        const sb = window.__XIAHUA_SETTINGS_BRIDGE__;
+        if (!sb || typeof sb.switchProfile !== 'function') {
+          return { ok: false, error: '设置桥接尚未就绪' };
+        }
+        return await sb.switchProfile(${serializedId});
+      })()`);
+      if (!res?.ok) {
+        showToast(res?.error || '切换分支失败');
+      } else {
+        cachedProjectTables = null;
+        closeBranchMenu();
+        await syncStateFromDsh();
+        showToast(`已切换分支：${res.activeProfile?.name || target?.name || ''}`);
+      }
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : '切换分支失败');
+    } finally {
+      branchSwitching = false;
+      if (branchMenuOpen) renderBranchMenu();
+    }
+  }
+
+  function updateBranchSwitcherUI(nextState) {
+    if (!els.branchSwitcher || !els.branchLabel || !nextState) return;
+    const profiles = Array.isArray(nextState.profiles) ? nextState.profiles : [];
+    const activeProfile = nextState.activeProfile || profiles.find((p) => p.id === nextState.activeProfileId) || profiles[0] || null;
+    const normalized = {
+      loaded: Boolean(nextState.loaded),
+      activeProfileId: activeProfile?.id || nextState.activeProfileId || '',
+      activeProfile,
+      profiles,
+    };
+    const sig = JSON.stringify(normalized);
+    if (sig === branchStateSig) return;
+    branchStateSig = sig;
+    branchState = normalized;
+
+    const activeName = activeProfile?.name || '默认环境';
+    const hasMulti = profiles.length > 1;
+    els.branchLabel.textContent = activeName;
+
+    if (hasMulti) {
+      els.branchSwitcher.classList.remove('is-static');
+      els.branchSwitcher.classList.add('is-dropdown');
+      els.branchSwitcher.setAttribute('role', 'button');
+      els.branchSwitcher.setAttribute('tabindex', '0');
+      els.branchSwitcher.setAttribute('aria-haspopup', 'menu');
+      els.branchSwitcher.setAttribute('aria-expanded', String(branchMenuOpen));
+      els.branchSwitcher.title = `当前分支：${activeName}（点击下拉切换）`;
+      els.branchChevron?.classList.remove('hidden');
+      if (branchMenuOpen) renderBranchMenu();
+    } else {
+      closeBranchMenu();
+      els.branchSwitcher.classList.remove('is-dropdown', 'is-open');
+      els.branchSwitcher.classList.add('is-static');
+      els.branchSwitcher.removeAttribute('role');
+      els.branchSwitcher.removeAttribute('tabindex');
+      els.branchSwitcher.removeAttribute('aria-haspopup');
+      els.branchSwitcher.removeAttribute('aria-expanded');
+      els.branchSwitcher.title = `当前分支：${activeName}`;
+      els.branchChevron?.classList.add('hidden');
     }
   }
 
@@ -385,6 +563,32 @@
     if (currentUrl && currentUrl.startsWith('http://127.0.0.1')) {
       els.dshOverlay.classList.add('hidden');
       startDshSync();
+      if (appMeta.smokeBranchDropdown) {
+        const pollBranch = (attemptsLeft) => {
+          void syncStateFromDsh().then(() => {
+            if (branchState.loaded || attemptsLeft <= 0) {
+              if (branchState.profiles.length > 1) {
+                openBranchMenu();
+              }
+              console.log('[SMOKE_BRANCH_STATE]', JSON.stringify({
+                count: branchState.profiles.length,
+                activeName: branchState.activeProfile?.name || '',
+                menuOpen: branchMenuOpen,
+                isStatic: els.branchSwitcher?.classList.contains('is-static'),
+                isDropdown: els.branchSwitcher?.classList.contains('is-dropdown'),
+              }));
+              if (!webviewNotifiedReady) {
+                webviewNotifiedReady = true;
+                api?.notifyWebviewReady();
+              }
+              return;
+            }
+            setTimeout(() => pollBranch(attemptsLeft - 1), 300);
+          });
+        };
+        setTimeout(() => pollBranch(25), 500);
+        return;
+      }
       if (appMeta.smokeHelpModal) {
         setTimeout(() => {
           openQuickStartGuide();
@@ -1078,8 +1282,49 @@
     }
   }
 
-  els.btnConfig.addEventListener('click', () => {
-    openDshSettingsTab('xiahua-game-project');
+  els.branchSwitcher?.addEventListener('click', (e) => {
+    if (branchState.profiles.length <= 1) return;
+    e.stopPropagation();
+    toggleBranchMenu();
+  });
+
+  els.branchSwitcher?.addEventListener('keydown', (e) => {
+    if (branchState.profiles.length <= 1) return;
+    if (e.key === 'Enter' || e.key === ' ' || e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (!branchMenuOpen) openBranchMenu();
+      else if (e.key !== 'ArrowDown') closeBranchMenu();
+    }
+  });
+
+  els.branchDropdownMenu?.addEventListener('click', (e) => {
+    const manageBtn = e.target.closest('[data-branch-manage]');
+    if (manageBtn) {
+      closeBranchMenu();
+      void openDshSettingsTab('xiahua-game-project');
+      return;
+    }
+    const item = e.target.closest('[data-branch-id]');
+    if (item) {
+      const id = item.getAttribute('data-branch-id');
+      if (id) void switchBranchProfile(id);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    if (branchMenuOpen && els.branchDropdownMenu && els.branchSwitcher) {
+      if (!els.branchDropdownMenu.contains(e.target) && !els.branchSwitcher.contains(e.target)) {
+        closeBranchMenu();
+      }
+    }
+  });
+
+  window.addEventListener('blur', () => {
+    closeBranchMenu();
+  });
+
+  window.addEventListener('resize', () => {
+    if (branchMenuOpen) positionBranchMenu();
   });
 
   async function openDshSkillsPanel() {
@@ -1254,6 +1499,7 @@
   // Status popover events
   els.btnDshStatus.addEventListener('click', (e) => {
     e.stopPropagation();
+    closeBranchMenu();
     els.dshPopover.classList.toggle('hidden');
   });
 
@@ -1309,6 +1555,7 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       closeModal();
+      closeBranchMenu();
       els.dshPopover.classList.add('hidden');
     }
   });

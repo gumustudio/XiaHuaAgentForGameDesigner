@@ -2101,6 +2101,49 @@ window.__ModuleLoader__.load({
               projectFolder: p.projectFolder,
             }
           },
+          getProfilesState() {
+            const snap = store.getSnapshot()
+            const active = snap.activeProfile
+            const list = Array.isArray(snap.settings?.profiles) ? snap.settings.profiles : []
+            return {
+              loaded: Boolean(snap.loaded),
+              activeProfileId: active?.id || snap.settings?.activeProfileId || '',
+              activeProfile: active
+                ? {
+                  id: active.id,
+                  name: active.name,
+                  excelFolder: active.excelFolder || '',
+                  projectFolder: active.projectFolder || '',
+                }
+                : null,
+              profiles: list.map((p) => ({
+                id: p.id,
+                name: p.name,
+                excelFolder: p.excelFolder || '',
+                projectFolder: p.projectFolder || '',
+              })),
+            }
+          },
+          async switchProfile(profileId) {
+            const targetId = String(profileId || '').trim()
+            if (!targetId) return { ok: false, error: '缺少分支 ID' }
+            try {
+              const res = await store.mutate('profile/switch', { profileId: targetId })
+              return {
+                ok: true,
+                activeProfile: res?.activeProfile
+                  ? {
+                    id: res.activeProfile.id,
+                    name: res.activeProfile.name,
+                    excelFolder: res.activeProfile.excelFolder || '',
+                    projectFolder: res.activeProfile.projectFolder || '',
+                  }
+                  : null,
+              }
+            } catch (err) {
+              return { ok: false, error: err instanceof Error ? err.message : String(err) }
+            }
+          },
           openSettingsTab(sectionId = SECTION_PROJECT_ID) {
             const label = TAB_LABELS[sectionId] || '游戏项目'
             const existingModal = document.querySelector('[data-shortcut-modal="settings"]')
