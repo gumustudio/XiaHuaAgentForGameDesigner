@@ -1,0 +1,21 @@
+{
+  "name": "xiahua-about",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2「关于」设置页签与 GitHub Releases 定期更新检查/下载安装双端插件",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-settings-general",
+        "@deepseek-ai/dsh-client-ui-renderer"
+      ]
+    }
+  }
+}

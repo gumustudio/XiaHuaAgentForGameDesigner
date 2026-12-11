@@ -109,6 +109,10 @@
     - id: xiahua-settings
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-settings/index.ts'
 
+    # 虾滑 V2「关于」设置页签与 GitHub Releases 自动更新插件（版本信息、定期检测与流式安装包下载）
+    - id: xiahua-about
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-about/index.ts'
+
     # 虾滑 V2 原生技能管理插件（双层技能目录、状态持久化、安全校验/ZIP 导入、热刷新，原生融入左侧边栏）
     - id: xiahua-skill-manager
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-skill-manager/index.ts'
