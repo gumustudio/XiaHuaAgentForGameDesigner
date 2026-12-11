@@ -6,7 +6,7 @@
 
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
 - `xiahua/cordis.patch.yml`：虾滑 V2 的插件、预设与模型覆盖配置（默认模型 `glm-5.3-flash`，新增默认 `虾滑策划模式` 同时保留原生 4 模式并启用 `tool-plugin-manager` / `tool-plugin-market`，停用 DeepSeek 官方 API/遥测/源码开发提示/推荐卡片，并挂入虾滑全套原生插件）。
-- `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导模块（供 `xiahua-desktop/main.js`、`start-web.ps1`、`start-desktop.ps1` 与 `install-community-plugins.ps1` 共用）：首次自动在 `.dsh-home/profiles/web/package.json` 启用 8 个官方内置实验包、在 `profiles/web/cordis.patch.yml` 预置社区插件市场双索引源，并支持经官方 `dsh plugin --profile web` 预装 3 款高频社区插件（含自动 `allowBuilds` 与 `allow-version` 兼容放行）；已种子项记录于 `.dsh-home/xiahua-profile-seed.json`，后续重启不会覆盖用户手动开关选择。
+- `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导模块（供 `xiahua-desktop/main.js`、`start-web.ps1`、`start-desktop.ps1` 与 `install-community-plugins.ps1` 共用）：首次自动在 `.dsh-home/profiles/web/package.json` 启用 8 个官方内置实验包、在 `profiles/web/cordis.patch.yml` 预置社区插件市场双索引源，并支持经官方 `dsh plugin --profile web` 预装 2 款高频社区插件（`dsh-mermaid` / `dsh-smart-charts`，含自动 `allowBuilds` 与 `allow-version` 兼容放行，并自动移除已收敛为原生插件的 `@fooxe/dsh-memory`）；已种子项记录于 `.dsh-home/xiahua-profile-seed.json`，后续重启不会覆盖用户手动开关选择。
 - `xiahua/skills/`：虾滑专属技能目录（`虾滑策划模式` 关闭默认全局技能根扫描，仅加载此目录与内置 `office` 技能）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
 - `xiahua/plugins/xiahua-brand/`：虾滑 V2 原生品牌插件，移除侧栏与欢迎页两处 Logo（左上角仅保留纯文字「虾滑」），配合 `cordis.patch.yml` 关闭 DeepSeek 原有品牌、登录、意见反馈与消息点踩入口。
@@ -17,11 +17,12 @@
 - `xiahua/plugins/xiahua-flowchart/`：虾滑 V2 通用策划流程图与状态机设计插件（`@xyflow/react` + `@dagrejs/dagre`），注册为 DSH 右侧边栏一等标签页「流程图」并与顶栏「流程图」按钮打通；读写当前工作区 `flowcharts/*.flow.json`，内置 5 类通用策划节点、双击内联编辑、`Ctrl+S` 保存、一键 `dagre` 自动排版（TB/LR）、复制 Mermaid 与高清 PNG 导出，并通过 AI 工具 `xiahua_flowchart`（`list/read/save`）与 SSE 实现 AI 生成后画布实时刷新。
 - `xiahua/plugins/xiahua-web-search/`：虾滑 V2 零配置内置免费多引擎聚合搜索插件（不依赖任何外部 npm 包与 API Key），通过 `ctx.web.registerSearchProvider()` 注册 `xiahua-free-search` 并在 `cordis.patch.yml` 设为唯一默认 `searchProvider`；并发聚合国内免代理直连源（360 搜索/资讯、必应中国 RSS/HTML）与 DuckDuckGo HTML/Lite，内置广告与跳链过滤、诱饵页相关性门禁、URL 归一化去重、RRF 多源融合排序与 5 分钟短期缓存，在「插件 → 网页搜索与获取」页面原生展示并供内置 `web_search` 工具开箱调用。
 - `xiahua/plugins/xiahua-tables/`：虾滑 V2 策划表格全栈双端插件（`dsh.client` + `tools.ts`）：① 独立右侧停靠表格目录树，实时扫描当前项目环境的 `excelFolder`；② 基于 `mtimeMs + size` 增量持久化索引的毫秒级查表工具 `xiahua_table_investigate`（跨表主键与外键引用秒查）与 `xiahua_table_query`（兼容 1~5 行中英文表头查看及严格列名条件筛选，错列名直接报错并给相似度 Top-5 提示）；③ 三重防冲突安全改表工具 `xiahua_table_edit`（Univer 编辑器脏状态协同锁硬拦截 + 乐观基线 `mtimeMs` 校验 + 外部 `~$` / 句柄占用检测 + 写前备份原子落盘）；④ 通过 DSH 原生 `tool.call.toolview` 在对话流渲染字段级可视化 Diff 卡片，支持直达编辑器打开与一键撤回原样恢复。
+- `xiahua/plugins/xiahua-memory/`：虾滑 V2 原生长期记忆与每日自动做梦整理（AutoDream）双端插件（`dsh.client` + `preset-context.ts`）：① 在 `.dsh-home/xiahua-memory/` 维护人类可读的分层 Markdown 记忆（`MEMORY.md` 硬上限 ≤ 150 行且 ≤ 4KB 动态注入 `虾滑策划模式`、`project.md`、`lessons.md`、`preferences.md`、`recent.md` 与只归档不硬删的 `archive.md`）；② 暴露 `xiahua_memory_read`、`xiahua_memory_write` 与宿主侧增量会话采集工具 `xiahua_dream_collect`（基于 `dream-state.json` 游标自动排除做梦任务自身、子代理、空会话与纯寒暄）；③ 首次幂等调用 `ctx.schedule.create` 出厂预置每日 03:00（`Asia/Shanghai`）的 `每日记忆整理（AutoDream）` 自动化任务并固定复用单个梦境会话，后续严格尊重用户在界面上的暂停/改时/编辑；④ 客户端样式精准裁剪「自动化任务」空态推荐卡片，仅保留「每日简报」与「每周回顾」。
 - `xiahua-desktop/`：虾滑 V2 Electron 桌面壳（1:1 对齐 DSH 视觉与深浅主题；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口均已实装并彻底移除静态占位层 `#placeholder-layer`；内含纯开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主表格安全读写网关 `tables-backend/`）。
 - `.env`（本地 gitignored，模板见 `.env.example`）：存放 `ZAI_CODING_CN_API_KEY` 与端口配置。
 - `.dsh-home/`（本地 gitignored）：隔离存放虾滑 V2 自己的会话历史、设置与凭据状态，不污染全局用户目录。
 - `.node-compile-cache/`（本地 gitignored）：Node 24 原生 V8 字节码编译缓存，用于加速冷启动。
-- `install-community-plugins.ps1`：独立插件生态初始化/修复脚本（一键配齐 8 个官方内置可选实验包、社区市场源及 `dsh-mermaid` / `dsh-smart-charts` / `@fooxe/dsh-memory`，加 `-Force` 可强制重装）。
+- `install-community-plugins.ps1`：独立插件生态初始化/修复脚本（一键配齐 8 个官方内置可选实验包、社区市场源及 `dsh-mermaid` / `dsh-smart-charts`，加 `-Force` 可强制重装）。
 - `start-desktop.bat` / `start-desktop.ps1`：一键启动 Electron 桌面壳（首次运行自动执行插件生态初始化与依赖安装；后续跳过 PowerShell 壳直启 `electron.exe`，使用预编译 `apps/cli/lib/bin.js` + 并行抢跑启动 + 系统托盘常驻秒开）。
 - `start-web.bat` / `start-web.ps1`：一键启动独立 Web 调试界面（启动前自动执行幂等插件首启引导）。
 
@@ -45,8 +46,8 @@ powershell -ExecutionPolicy Bypass -File .\start-web.ps1
 
 ## 首次使用提示
 
-1. 打开后进入默认 **`虾滑策划模式`**，左侧「插件 → 已安装」已默认启用 8 个官方内置实验包（自定义插件索引、连接器、自动授权审查、侧栏对话、会话搜索、随对话更新的标题、自动电脑操作 CUA、会话续跑）与 3 款社区插件（`dsh-mermaid`、`dsh-smart-charts`、`@fooxe/dsh-memory`）；点开「插件 → 发现」可直接浏览并安装社区市场插件。
-2. 如克隆新副本后希望手动重新初始化或离线后补装 3 款社区插件，执行：
+1. 打开后进入默认 **`虾滑策划模式`**，左侧「插件 → 已安装」已默认启用 8 个官方内置实验包（自定义插件索引、连接器、自动授权审查、侧栏对话、会话搜索、随对话更新的标题、自动电脑操作 CUA、会话续跑）与 2 款社区插件（`dsh-mermaid`、`dsh-smart-charts`）；长期记忆与每日 03:00 自动整理（`每日记忆整理（AutoDream）`）已由虾滑原生 `xiahua-memory` 插件内置提供；点开「插件 → 发现」可直接浏览并安装社区市场插件。
+2. 如克隆新副本后希望手动重新初始化或离线后补装预置社区插件，执行：
    ```powershell
    powershell -ExecutionPolicy Bypass -File .\install-community-plugins.ps1
    ```

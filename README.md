@@ -8,7 +8,7 @@
 - `MainBranche/`：V2 代码主干
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设含 `tool-plugin-manager` / `tool-plugin-market`、全局最小去噪与插件挂载）
-  - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 3 款高频社区插件，绝不覆盖用户后续手动启停配置）
+  - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 2 款高频社区插件，自动迁出旧第三方 `@fooxe/dsh-memory` 避免双套记忆冲突，绝不覆盖用户后续手动启停配置）
   - `xiahua/skills/`：虾滑专属技能目录（供 `虾滑策划模式` 独立扫描，隔离个人全局编程技能并保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
@@ -19,8 +19,9 @@
   - `xiahua/plugins/xiahua-flowchart/`：通用策划流程图与状态机设计插件（基于 `@xyflow/react` + `@dagrejs/dagre`，原生注册为 DSH 右侧边栏一等标签页「流程图」并联动顶栏按钮；支持 `.flow.json`、5 类通用策划节点、自动排版、Mermaid/PNG 导出与 AI `xiahua_flowchart` 工具自动生成和实时刷新）
   - `xiahua/plugins/xiahua-web-search/`：零配置内置免费多引擎聚合搜索插件（对接 `ctx.web.registerSearchProvider()` 注册 `xiahua-free-search` 并设为唯一默认 `searchProvider`；并发融合 360 搜索/资讯、必应中国与 DuckDuckGo，自动过滤广告/跳链/诱饵页、URL 归一化去重与 RRF 融合排序，内建短期缓存，无需任何 API Key）
   - `xiahua/plugins/xiahua-tables/`：策划表格全栈能力插件（独立右侧目录树 + 增量跨表索引与毫秒级查询工具 `xiahua_table_investigate` / `xiahua_table_query` + 三重防冲突安全改表工具 `xiahua_table_edit`；内建 Univer 未保存脏锁协同校验、乐观 `mtimeMs` 基线、外部 Excel/WPS 占用检测、写前备份原子落盘，以及对话内 `tool.call.toolview` 字段级可视化 Diff 卡片与一键撤回）
+  - `xiahua/plugins/xiahua-memory/`：原生长期记忆与每日自动做梦整理（AutoDream）双端插件（`$DSH_HOME/xiahua-memory/` 人类可读分层 Markdown 记忆：`MEMORY.md` ≤ 150 行/4KB 核心索引自动注入 `虾滑策划模式`、`project.md` / `lessons.md` / `preferences.md` / `recent.md` / 只归档不硬删的 `archive.md`；提供 `xiahua_memory_read` / `xiahua_memory_write` / `xiahua_dream_collect` 增量过滤采集工具；首次幂等出厂预置每日 03:00 的 `每日记忆整理（AutoDream）` 自动化任务并固定复用专属梦境会话；客户端精准裁剪「自动化任务」空态推荐卡片，仅保留「每日简报」与「每周回顾」）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口已全部实装，彻底移除旧占位层；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`）
-  - `install-community-plugins.ps1`：一键初始化/修复 8 个官方内置实验包、社区市场源与 3 款高频社区插件（支持 `-Force`）
+  - `install-community-plugins.ps1`：一键初始化/修复 8 个官方内置实验包、社区市场源与预置社区插件（支持 `-Force`）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端
   - `start-web.bat` / `start-web.ps1`：一键启动独立本地 Web 对话界面
 
@@ -30,11 +31,10 @@
 
 - **默认启用的 8 个官方内置可选插件**：`plugin-market-bundle`（发现页）、`client-ui-connectors`（连接器）、`auto-review`（自动授权审查）、`client-ui-sidechat`（侧栏分支对话）、`session-search`（跨历史会话搜索）、`session-titles-bundle`（随对话自动更新标题）、`cua-bundle`（Windows 自动电脑操作 CUA）、`session-auto-resume`（重启续跑）。
 - **预置社区插件市场源（插件 → 发现）**：优先 `https://cdn.jsdelivr.net/npm/dsh-plugin-catalog/index.json`，备用 `https://dshmarket.com/index.json`。
-- **预装 3 款高频社区插件**：
+- **预装 2 款高频社区插件**（长期记忆已收敛为原生 `xiahua-memory` + AutoDream 插件，自动清理旧第三方 `@fooxe/dsh-memory` 避免双套冲突）：
   1. `dsh-mermaid`：对话内 `mermaid` 代码块直接渲染为支持缩放、全屏、编辑与 SVG 导出的交互矢量图；
-  2. `dsh-smart-charts`（`github:hherosoul/dsh-smart-charts`）：将 Excel / CSV / JSON 数值表一键转化为交互式离线 ECharts HTML 图表（自动写入 pnpm `allowBuilds`）；
-  3. `@fooxe/dsh-memory`：纯文件跨会话长期记忆（`MEMORY.md` 索引自动注入上下文 + `memory_save/search/read/list` 工具 + 设置页管理）。
-  > 注：刻意不安装 `dsh-univer-office`，避免与虾滑自研独立 Univer 表格工作台冲突。
+  2. `dsh-smart-charts`（`github:hherosoul/dsh-smart-charts`）：将 Excel / CSV / JSON 数值表一键转化为交互式离线 ECharts HTML 图表（自动写入 pnpm `allowBuilds`）。
+  > 注：刻意不安装 `dsh-univer-office` 与 `@fooxe/dsh-memory`，避免与虾滑自研独立 Univer 表格工作台及原生 `xiahua-memory` 冲突。
 
 ## 快速开始（M0 基线）
 

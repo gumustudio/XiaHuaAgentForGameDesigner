@@ -9,8 +9,8 @@
  *    绝不覆盖用户后续在「插件 -> 已安装」中的手动启停操作）；
  * 3. 首次启动时向 $DSH_HOME/profiles/web/cordis.patch.yml 写入 plugin-market 默认社区市场索引源
  *    （jsdelivr 镜像优先 + dshmarket 备用，绝不覆盖用户后续在「发现」页的自定义修改）；
- * 4. 可选（--install-community）：通过官方 `dsh plugin --profile web` 预装 3 款高频社区插件
- *    （dsh-mermaid / github:hherosoul/dsh-smart-charts / @fooxe/dsh-memory），
+ * 4. 可选（--install-community）：通过官方 `dsh plugin --profile web` 预装 2 款高频社区插件
+ *    （dsh-mermaid / github:hherosoul/dsh-smart-charts；长期记忆已由原生 xiahua-memory 插件接管），
  *    并自动处理 pnpm allowBuilds 与 DSH 预发布版本兼容审批（allow-version）。
  */
 
@@ -57,11 +57,11 @@ const DEFAULT_COMMUNITY_PLUGINS = [
     label: '智能数据可视化图表（ECharts）',
     allowBuilds: ['dsh-smart-charts'],
   },
-  {
-    packageName: '@fooxe/dsh-memory',
-    installSpec: '@fooxe/dsh-memory',
-    label: '跨会话长期记忆',
-  },
+];
+
+// 已收敛为虾滑原生插件、需自动从旧 profile 中移除的第三方包，避免双套能力冲突
+const RETIRED_COMMUNITY_BUNDLES = [
+  '@fooxe/dsh-memory',
 ];
 
 const DEFAULT_CORDIS_YML = `# Profile root — left empty; every plugin comes from the bundles listed
@@ -291,6 +291,19 @@ function ensureWebProfileSeeded(dshHome, options = {}) {
     pkgDirty = true;
   }
 
+  for (const retired of RETIRED_COMMUNITY_BUNDLES) {
+    const idx = pkg.dsh.profile.bundles.indexOf(retired);
+    if (idx >= 0) {
+      pkg.dsh.profile.bundles.splice(idx, 1);
+      pkgDirty = true;
+    }
+    const seedIdx = seedState.seededCommunityPlugins.indexOf(retired);
+    if (seedIdx >= 0) {
+      seedState.seededCommunityPlugins.splice(seedIdx, 1);
+      seedDirty = true;
+    }
+  }
+
   if (pkgDirty || !fs.existsSync(pkgFile)) {
     writeJsonAtomic(pkgFile, pkg);
   }
@@ -390,7 +403,7 @@ function extractAllowVersionCommands(outputText) {
 }
 
 /**
- * 通过官方 `dsh plugin --profile web` 安装 3 款高频社区插件（幂等、跳过用户后续卸载项）。
+ * 通过官方 `dsh plugin --profile web` 安装预置社区插件（幂等、跳过用户后续卸载项）。
  * 若当前机器离线或网络异常，仅输出友好告警，不阻断主程序启动。
  */
 function installCommunityPlugins(dshHome, dshDir, options = {}) {
@@ -411,7 +424,7 @@ function installCommunityPlugins(dshHome, dshDir, options = {}) {
   );
 
   if (targets.length === 0) {
-    log('[XiaHua Community] 3 款预置社区插件已完成初始化，跳过重复安装。');
+    log('[XiaHua Community] 预置社区插件已完成初始化，跳过重复安装。');
     return { installed: [], skipped: DEFAULT_COMMUNITY_PLUGINS.map((p) => p.packageName), failed: [] };
   }
 

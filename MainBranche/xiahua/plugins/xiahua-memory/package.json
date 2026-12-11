@@ -1,0 +1,19 @@
+{
+  "name": "xiahua-memory",
+  "version": "0.1.0",
+  "private": true,
+  "description": "虾滑 V2 原生长期记忆与每日自动做梦整理（AutoDream）插件（含自动化任务推荐卡片裁剪）",
+  "type": "module",
+  "exports": {
+    ".": "./index.ts",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-schedule"
+      ]
+    }
+  }
+}

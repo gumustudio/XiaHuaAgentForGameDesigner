@@ -17,7 +17,7 @@ $nodeArgs = @($BootstrapScript, '--dsh-home', $DshHome, '--install-community')
 if ($Force) { $nodeArgs += '--force' }
 if ($Strict) { $nodeArgs += '--strict' }
 
-Write-Host '[XiaHua V2] 正在初始化 8 个官方内置可选插件、社区插件市场源及 3 款高频社区插件...'
+Write-Host '[XiaHua V2] 正在初始化 8 个官方内置可选插件、社区插件市场源及预置社区插件...'
 & node.exe @nodeArgs
 if ($LASTEXITCODE -ne 0) {
   throw "插件初始化脚本退出码异常: $LASTEXITCODE"

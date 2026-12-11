@@ -87,7 +87,7 @@ function buildProjectContext(ctx: any): string {
   }
 
   lines.push('- 使用约定：涉及配表查询或项目资源查找时，优先基于上述已绑定目录定位，不要凭猜测编造路径；涉及流程图/状态机设计时，使用 `xiahua_flowchart` 工具读写工作区 `flowcharts/` 目录下的 `.flow.json` 文件；如需给策划直接展示网页，调用 `xiahua_open_browser` 在右侧内置浏览器中打开，如需后台自动浏览、点击或截图分析动态网页，使用 `mcp__playwright-mcp__*` 浏览器工具。')
-  lines.push('- 图表与记忆能力：涉及将 Excel/CSV/JSON 表格生成交互式离线 ECharts 图表时，优先调用 `smart-charts` 技能（Windows 下若默认 `python` 缺少 `pandas/openpyxl` 或遇到 Python 3.14 `ast.Num` 报错，优先使用 `uv run --python 3.12 --with pandas --with numpy --with openpyxl --with xlrd python <cli.py>` 执行）；涉及项目术语、策划偏好与经验沉淀时，主动使用 `memory_save` / `memory_search` 工具跨会话持久化。')
+  lines.push('- 图表与长期记忆能力：涉及将 Excel/CSV/JSON 表格生成交互式离线 ECharts 图表时，优先调用 `smart-charts` 技能（Windows 下若默认 `python` 缺少 `pandas/openpyxl` 或遇到 Python 3.14 `ast.Num` 报错，优先使用 `uv run --python 3.12 --with pandas --with numpy --with openpyxl --with xlrd python <cli.py>` 执行）；涉及项目配表规范、踩坑教训、策划偏好或用户叮嘱“记住 XXX”时，主动使用原生 `xiahua_memory_read` / `xiahua_memory_write` 工具读写 `$DSH_HOME/xiahua-memory/` 下的分层记忆文件。')
 
   return lines.join('\n')
 }
