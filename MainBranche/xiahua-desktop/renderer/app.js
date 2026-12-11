@@ -78,6 +78,7 @@
   let branchStateSig = '';
   let branchMenuOpen = false;
   let branchSwitching = false;
+  let browserDock = null;
 
   function showToast(msg) {
     els.toast.textContent = msg;
@@ -176,6 +177,7 @@
     if (mode === 'chat') {
       els.tablesLayer.classList.add('is-inactive');
       tablesEditor?.setVisible(false);
+      els.btnSidebarBrowser?.classList.toggle('active', Boolean(browserDock?.isOpen?.()));
       try {
         els.dshWebview.focus();
       } catch {
@@ -233,16 +235,14 @@
           : null);
       const flowBridge = window.__XIAHUA_FLOWCHART_BRIDGE__;
       const flowchart = flowBridge && typeof flowBridge.getState === 'function' ? flowBridge.getState() : null;
-      const browserBridge = window.__XIAHUA_BROWSER_BRIDGE__;
-      const browser = browserBridge && typeof browserBridge.getState === 'function' ? browserBridge.getState() : null;
-      return { ok: true, isDark, profilesState, flowchart, browser };
+      return { ok: true, isDark, profilesState, flowchart };
     })()`);
     if (!res || !res.ok) return;
     const isDark = Boolean(res.isDark);
     document.body.toggleAttribute('data-ds-dark-theme', isDark);
     tablesEditor?.setDarkMode(isDark);
     const isFlowActive = Boolean(currentMode === 'chat' && res.flowchart?.expanded && res.flowchart?.activeKind === 'xiahua-flowchart');
-    const isBrowserActive = Boolean(currentMode === 'chat' && res.browser?.expanded && res.browser?.activeKind === 'browser');
+    const isBrowserActive = Boolean(currentMode === 'chat' && browserDock?.isOpen?.());
     els.btnSidebarFlowchart?.classList.toggle('active', isFlowActive);
     els.btnSidebarBrowser?.classList.toggle('active', isBrowserActive);
     if (res.profilesState) {
@@ -434,19 +434,12 @@
 
   async function toggleDshBrowser() {
     if (currentMode !== 'chat') setMode('chat');
-    const res = await invokeDshTablesBridge(`(() => {
-      const b = window.__XIAHUA_BROWSER_BRIDGE__;
-      if (!b) return { ok: false, reason: 'bridge-missing' };
-      return b.toggleBrowser();
-    })()`);
-    if (res?.ok) {
-      els.btnSidebarBrowser?.classList.toggle('active', Boolean(res.expanded));
-      if (res.expanded) els.btnSidebarFlowchart?.classList.remove('active');
-    } else if (res?.reason === 'no-session') {
-      showToast('请先在左侧选择或新建一个会话，再打开右侧「内置浏览器」');
-    } else {
-      showToast('正在等待内置浏览器插件就绪...');
+    if (browserDock) {
+      const opened = browserDock.toggle();
+      els.btnSidebarBrowser?.classList.toggle('active', Boolean(opened));
+      return;
     }
+    showToast('外层分屏浏览器尚未就绪');
   }
 
   function startDshSync() {
@@ -1193,13 +1186,21 @@
     els.dshOverlayActions.classList.remove('hidden');
   });
 
-  // 接收来自 DSH webview 内 xiahua-tables 插件的双击打开请求
+  // 接收来自 DSH webview 内 xiahua-tables / xiahua-browser 插件的宿主联动请求
   els.dshWebview.addEventListener('ipc-message', (event) => {
     if (event.channel === 'xiahua:open-table-editor') {
       const payload = event.args?.[0];
       if (payload && typeof payload.filePath === 'string' && payload.filePath.trim()) {
         void openTableInStandaloneEditor(payload.filePath, { projectName: payload.projectName || '' });
       }
+    } else if (event.channel === 'xiahua:open-browser-dock') {
+      const payload = event.args?.[0];
+      if (browserDock) {
+        if (payload?.url) void browserDock.openUrl(payload.url, { waitForLoad: false });
+        else browserDock.open();
+      }
+    } else if (event.channel === 'xiahua:toggle-browser-dock') {
+      void toggleDshBrowser();
     }
   });
 
@@ -1584,6 +1585,21 @@
     api.onDshStateChange((state) => {
       renderDshState(state);
     });
+
+    // 初始化外层右侧分屏真浏览器面板（独立 Chromium webview + 主进程 CDP 联动）
+    if (window.XiaHuaBrowserDock?.create) {
+      browserDock = window.XiaHuaBrowserDock.create({
+        api,
+        showToast,
+        onEnsureChatMode: () => {
+          if (currentMode !== 'chat') setMode('chat');
+        },
+        onOpenChange: (opened) => {
+          els.btnSidebarBrowser?.classList.toggle('active', Boolean(currentMode === 'chat' && opened));
+        },
+      });
+      window.__XIAHUA_BROWSER_DOCK__ = browserDock;
+    }
 
     const initialState = await api.getDshState();
     renderDshState(initialState);

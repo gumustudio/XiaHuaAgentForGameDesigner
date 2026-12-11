@@ -5,6 +5,8 @@ const net = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { registerTablesIpc } = require('./tables-backend/ipc-register');
+const { createBrowserCdpController } = require('./browser-backend/cdp-controller');
+const { createBrowserControlServer } = require('./browser-backend/http-server');
 
 const PROCESS_STARTED_AT = Date.now();
 const DESKTOP_ROOT = __dirname;
@@ -86,6 +88,8 @@ let mainWindow = null;
 let tray = null;
 let dshChild = null;
 let tablesIpcHandle = null;
+let browserController = null;
+let browserControlServer = null;
 let isQuitting = false;
 let hasShownTrayHint = false;
 let dshState = {
@@ -179,6 +183,12 @@ function quitApplicationCompletely() {
   isQuitting = true;
   try {
     tablesIpcHandle?.dispose();
+  } catch {
+    // ignore
+  }
+  try {
+    browserControlServer?.close();
+    browserController?.dispose();
   } catch {
     // ignore
   }
@@ -318,6 +328,16 @@ async function startManagedDsh() {
   const preferred = Number(fileEnv.XIAHUA_DESKTOP_PORT || 3081);
   const port = await findAvailablePort(Number.isFinite(preferred) && preferred > 0 ? preferred : 3081);
 
+  let browserCtlInfo = { url: '', token: '' };
+  if (browserControlServer) {
+    try {
+      browserCtlInfo = await browserControlServer.ensureStarted();
+      pushDshLog(`[XiaHua Desktop] Native CDP browser bridge listening on ${browserCtlInfo.url}`);
+    } catch (err) {
+      pushDshLog(`[XiaHua Desktop] Browser bridge warning: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
   const bundledNodeBin = path.join(process.resourcesPath, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node');
   const useBundledNode = IS_PACKAGED && fs.existsSync(bundledNodeBin);
   const env = {
@@ -332,6 +352,10 @@ async function startManagedDsh() {
     XIAHUA_ELECTRON_VERSION: process.versions.electron || '',
     XIAHUA_UNIVER_VERSION: (APP_PKG.dependencies && APP_PKG.dependencies['@univerjs/presets']) || '',
     XIAHUA_EXCELJS_VERSION: (APP_PKG.dependencies && APP_PKG.dependencies.exceljs) || '',
+    ...(browserCtlInfo.url ? {
+      XIAHUA_BROWSER_CTL_URL: browserCtlInfo.url,
+      XIAHUA_BROWSER_CTL_TOKEN: browserCtlInfo.token,
+    } : {}),
     // 启用 Node 24 原生 V8 字节码编译缓存，二次及后续冷启动大幅提速
     NODE_COMPILE_CACHE: NODE_COMPILE_CACHE_DIR,
   };
@@ -483,6 +507,14 @@ function createWindow() {
   });
 }
 
+// 初始化原生同屏真浏览器 CDP 控制器与本地回环鉴权服务
+browserController = createBrowserCdpController({
+  app,
+  ipcMain,
+  getMainWindow: () => mainWindow,
+});
+browserControlServer = createBrowserControlServer(browserController);
+
 // 抢跑启动：在 app.whenReady() 之前立即并行拉起本地 DSH，与 Chromium 初始化完全重叠
 startManagedDsh();
 tablesIpcHandle = registerTablesIpc({
@@ -578,6 +610,8 @@ app.whenReady().then(() => {
 
 app.on('before-quit', () => {
   isQuitting = true;
+  try { browserControlServer?.close(); } catch {}
+  try { browserController?.dispose(); } catch {}
   stopDshProcess();
 });
 

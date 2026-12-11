@@ -37,4 +37,26 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
       return () => ipcRenderer.removeListener('xiahua:tables:settings-updated', listener);
     },
   },
+
+  // 外层分屏真浏览器与主进程原生 CDP 控制器 IPC 契约
+  browser: {
+    syncState: (snapshot) => ipcRenderer.send('xiahua:browser:sync-state', snapshot),
+    replyCommand: (payload) => ipcRenderer.send('xiahua:browser:command-reply', payload),
+    humanTakeover: () => ipcRenderer.send('xiahua:browser:human-takeover'),
+    onCommand: (callback) => {
+      const listener = (_event, cmd) => callback(cmd);
+      ipcRenderer.on('xiahua:browser:command', listener);
+      return () => ipcRenderer.removeListener('xiahua:browser:command', listener);
+    },
+    onOpenTabFromPopup: (callback) => {
+      const listener = (_event, data) => callback(data);
+      ipcRenderer.on('xiahua:browser:open-tab-from-popup', listener);
+      return () => ipcRenderer.removeListener('xiahua:browser:open-tab-from-popup', listener);
+    },
+    onAiActivity: (callback) => {
+      const listener = (_event, info) => callback(info);
+      ipcRenderer.on('xiahua:browser:ai-activity', listener);
+      return () => ipcRenderer.removeListener('xiahua:browser:ai-activity', listener);
+    },
+  },
 });

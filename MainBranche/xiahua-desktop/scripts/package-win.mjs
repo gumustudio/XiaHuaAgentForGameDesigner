@@ -541,6 +541,7 @@ function main() {
       'assets/**/*',
       'renderer/**/*',
       'tables-backend/**/*',
+      'browser-backend/**/*',
       '!node_modules/**',
     ],
     afterPack: path.join(STAGING_ROOT, 'after-pack.cjs'),

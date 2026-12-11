@@ -15,4 +15,14 @@ contextBridge.exposeInMainWorld('__XIAHUA_HOST_IPC__', {
     });
     return true;
   },
+  openBrowserDock(url) {
+    ipcRenderer.sendToHost('xiahua:open-browser-dock', {
+      url: typeof url === 'string' ? url.trim() : '',
+    });
+    return true;
+  },
+  toggleBrowserDock() {
+    ipcRenderer.sendToHost('xiahua:toggle-browser-dock', {});
+    return true;
+  },
 });
