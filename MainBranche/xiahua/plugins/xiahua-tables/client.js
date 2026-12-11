@@ -89,15 +89,24 @@ window.__ModuleLoader__.load({
       return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
     }
 
-    function shortFolderLabel(fullPath) {
-      const clean = String(fullPath || '').trim()
-      if (clean.length <= 36) return clean
-      const sepChar = clean.includes('\\') ? '\\' : '/'
-      const parts = clean.split(/[/\\]+/).filter(Boolean)
-      if (parts.length <= 2) return clean
-      const head = clean.startsWith('/') ? `/${parts[0]}` : parts[0]
-      const tail = parts.slice(-2).join(sepChar)
-      return `${head}${sepChar}...${sepChar}${tail}`
+    function renderHighlightedName(name, query) {
+      const text = String(name || '')
+      const needle = String(query || '').trim()
+      if (!needle) return text
+      const lower = text.toLowerCase()
+      const lowerNeedle = needle.toLowerCase()
+      const parts = []
+      let at = 0
+      let idx = lower.indexOf(lowerNeedle, at)
+      while (idx >= 0) {
+        if (idx > at) parts.push(text.slice(at, idx))
+        parts.push(h('mark', { key: idx, className: 'xht-match' }, text.slice(idx, idx + needle.length)))
+        at = idx + needle.length
+        idx = lower.indexOf(lowerNeedle, at)
+      }
+      if (parts.length === 0) return text
+      if (at < text.length) parts.push(text.slice(at))
+      return parts
     }
 
     async function apiFetch(path, options = {}) {
@@ -166,8 +175,26 @@ window.__ModuleLoader__.load({
       }
     }
 
-    // ─── Icons (15px / 14px outline, matching DSH icon stroke weight) ────────
+    // ─── Icons (1:1 aligned with DSH 1px non-scaling-stroke sprite & FileTypeIcon) ──
 
+    function DshSpriteIcon({ symbolId, size = 15, className }) {
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          className,
+          'data-icon': symbolId,
+          'aria-hidden': 'true',
+        },
+        h('use', { href: `#${symbolId}` }),
+      )
+    }
+
+    /**
+     * 独立表格面板开关图标：与相邻的 DSH 原生 `panel-left-outline-regular` 保持完全一致的
+     * 外框尺寸（1.5..14.5）、圆角（rx=1）与 1px non-scaling-stroke 线宽及呼吸感。
+     */
     function TableIcon({ size = 15, className }) {
       return h(
         'svg',
@@ -176,144 +203,111 @@ window.__ModuleLoader__.load({
           height: size,
           viewBox: '0 0 16 16',
           fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 1.15,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
+          strokeWidth: 1,
           className,
           'aria-hidden': 'true',
         },
-        h('rect', { x: '2.1', y: '2.3', width: '11.8', height: '11.4', rx: '1.8' }),
-        h('path', { d: 'M2.1 5.9h11.8M2.1 9.8h11.8M6.2 5.9v7.8M10.1 5.9v7.8' }),
+        h('path', {
+          vectorEffect: 'non-scaling-stroke',
+          d: 'M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z',
+          stroke: 'currentColor',
+        }),
+        h('path', {
+          vectorEffect: 'non-scaling-stroke',
+          d: 'M1.5 5.5H14.5',
+          stroke: 'currentColor',
+        }),
+        h('path', {
+          vectorEffect: 'non-scaling-stroke',
+          d: 'M1.5 10H14.5',
+          stroke: 'currentColor',
+        }),
+        h('path', {
+          vectorEffect: 'non-scaling-stroke',
+          d: 'M6 5.5V14.5',
+          stroke: 'currentColor',
+        }),
+      )
+    }
+
+    /** 与 DSH 原生 `ui-sidebar-files` 的 FileTypeIcon(kind="excel") 像素级一致的表格文件图标 */
+    function ExcelFileIcon({ size = 16, className }) {
+      return h(
+        'svg',
+        {
+          width: size,
+          height: size,
+          viewBox: '0 0 28 28',
+          fill: 'none',
+          className: className ? `xht-file-type-icon ${className}` : 'xht-file-type-icon',
+          'aria-hidden': 'true',
+        },
+        h('path', {
+          d: 'M8.48924 28H19.5108C21.6479 28 22.7165 28 23.5594 27.6509C24.6833 27.1853 25.5762 26.2924 26.0417 25.1685C26.3909 24.3256 26.3909 23.257 26.3909 21.1199V8.79443C26.3909 8.32877 26.3909 8.09593 26.3471 7.87507C26.2887 7.58058 26.173 7.30042 26.0067 7.05048C25.882 6.86303 25.7177 6.69799 25.3893 6.36792L20.0611 1.01354C19.7304 0.681235 19.5651 0.515081 19.3769 0.38885C19.126 0.220541 18.8443 0.103463 18.5481 0.0443412C18.3259 0 18.0915 0 17.6226 0H8.48924C6.35209 0 5.28351 0 4.4406 0.349145C3.31672 0.814671 2.4238 1.70759 1.95828 2.83147C1.60913 3.67438 1.60913 4.74296 1.60913 6.88011V21.1199C1.60913 23.257 1.60913 24.3256 1.95828 25.1685C2.4238 26.2924 3.31672 27.1853 4.4406 27.6509C5.28351 28 6.35209 28 8.48924 28Z',
+          fill: 'currentColor',
+        }),
+        h('path', {
+          d: 'M26.3909 7.37445L19.0525 0V3.77445C19.0525 4.89271 19.0525 5.45184 19.2352 5.89289C19.4788 6.48096 19.946 6.94818 20.5341 7.19176C20.9751 7.37445 21.5342 7.37445 22.6525 7.37445H26.3909Z',
+          fill: 'var(--dsw-static-neutral-00, #ffffff)',
+          fillOpacity: 0.7,
+        }),
+        h(
+          'g',
+          { color: 'var(--dsw-static-neutral-00, #ffffff)' },
+          h('path', {
+            d: 'M14 11.5H11.4C10.5599 11.5 10.1399 11.5 9.81901 11.6635C9.53677 11.8073 9.3073 12.0368 9.16349 12.319C9 12.6399 9 13.0599 9 13.9V16.5M14 11.5H16.6C17.4401 11.5 17.8601 11.5 18.181 11.6635C18.4632 11.8073 18.6927 12.0368 18.8365 12.319C19 12.6399 19 13.0599 19 13.9V16.5M14 11.5V21.5M14 21.5H16.6C17.4401 21.5 17.8601 21.5 18.181 21.3365C18.4632 21.1927 18.6927 20.9632 18.8365 20.681C19 20.3601 19 19.9401 19 19.1V16.5M14 21.5H11.4C10.5599 21.5 10.1399 21.5 9.81901 21.3365C9.53677 21.1927 9.3073 20.9632 9.16349 20.681C9 20.3601 9 19.9401 9 19.1V16.5M19 16.5H9',
+            stroke: 'currentColor',
+            strokeWidth: 1.2,
+          }),
+        ),
       )
     }
 
     function SearchIcon() {
-      return h(
-        'svg',
-        {
-          width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.45, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('circle', { cx: '7.2', cy: '7.2', r: '4.5' }),
-        h('path', { d: 'm10.7 10.7 3 3' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-search-outline-regular', size: 14 })
+    }
+
+    function ClearIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-close-outline-regular', size: 13 })
     }
 
     function RefreshIcon({ spinning }) {
-      return h(
-        'svg',
-        {
-          width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          className: spinning ? 'xht-spin' : undefined,
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M13 8a5 5 0 1 1-1.3-3.36' }),
-        h('path', { d: 'M13 3.2v2.7h-2.7' }),
-      )
+      return h(DshSpriteIcon, {
+        symbolId: 'dsw-icon-refresh-outline-regular',
+        size: 15,
+        className: spinning ? 'xht-spin' : undefined,
+      })
     }
 
-    function FolderIcon({ size = 14 }) {
-      return h(
-        'svg',
-        {
-          width: size, height: size, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M2 4.2A1.4 1.4 0 0 1 3.4 2.8h2.9l1.3 1.5h5a1.4 1.4 0 0 1 1.4 1.4v6.1a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 11.8V4.2Z' }),
-      )
+    function TreeFolderIcon({ expanded }) {
+      return h(DshSpriteIcon, {
+        symbolId: expanded ? 'dsw-icon-folder-open-regular' : 'dsw-icon-folder-close-regular',
+        size: 16,
+      })
     }
 
     function FolderOpenIcon() {
-      return h(
-        'svg',
-        {
-          width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M2 4.2A1.3 1.3 0 0 1 3.3 2.9h2.7l1.3 1.4h4.9a1.2 1.2 0 0 1 1.2 1.2V6.6H3.8l-1.5 5.4A1.2 1.2 0 0 1 2 11.3V4.2Z' }),
-        h('path', { d: 'M2.3 12.1 3.9 6.6h10.2l-1.5 5.2a1.2 1.2 0 0 1-1.15.9H3.1a.85.85 0 0 1-.8-.6Z' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-folder-open-outline-regular', size: 15 })
     }
 
     function SettingsIcon() {
-      return h(
-        'svg',
-        {
-          width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.35, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('circle', { cx: '8', cy: '8', r: '2.2' }),
-        h('path', { d: 'M13.1 9.6a1.1 1.1 0 0 0 .22 1.22l.04.04a1.33 1.33 0 1 1-1.88 1.88l-.04-.04a1.1 1.1 0 0 0-1.22-.22 1.1 1.1 0 0 0-.67 1.01v.11a1.33 1.33 0 1 1-2.66 0v-.06a1.1 1.1 0 0 0-.72-1.01 1.1 1.1 0 0 0-1.22.22l-.04.04a1.33 1.33 0 1 1-1.88-1.88l.04-.04a1.1 1.1 0 0 0 .22-1.22 1.1 1.1 0 0 0-1.01-.67H2.1a1.33 1.33 0 1 1 0-2.66h.06a1.1 1.1 0 0 0 1.01-.72 1.1 1.1 0 0 0-.22-1.22l-.04-.04a1.33 1.33 0 1 1 1.88-1.88l.04.04a1.1 1.1 0 0 0 1.22.22h.05a1.1 1.1 0 0 0 .67-1.01V2.1a1.33 1.33 0 1 1 2.66 0v.06a1.1 1.1 0 0 0 .67 1.01 1.1 1.1 0 0 0 1.22-.22l.04-.04a1.33 1.33 0 1 1 1.88 1.88l-.04.04a1.1 1.1 0 0 0-.22 1.22v.05a1.1 1.1 0 0 0 1.01.67h.11a1.33 1.33 0 1 1 0 2.66h-.06a1.1 1.1 0 0 0-1.01.67Z' }),
-      )
-    }
-
-    function ChevronIcon({ expanded }) {
-      return h(
-        'svg',
-        {
-          width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round', strokeLinejoin: 'round',
-          className: expanded ? 'xht-chevron xht-chevron-open' : 'xht-chevron',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M6 3.8 10.2 8 6 12.2' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-settings-outline-regular', size: 15 })
     }
 
     function CollapseAllIcon() {
-      return h(
-        'svg',
-        {
-          width: 13, height: 13, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M4.5 6.2 8 3l3.5 3.2M4.5 9.8 8 13l3.5-3.2' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-chevrons-up-down-outline-regular', size: 14 })
     }
 
     function CopyIcon() {
-      return h(
-        'svg',
-        {
-          width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('rect', { x: '5.5', y: '5.5', width: '7.5', height: '7.5', rx: '1.2' }),
-        h('path', { d: 'M10.5 5.5V4.2A1.2 1.2 0 0 0 9.3 3H4.2A1.2 1.2 0 0 0 3 4.2v5.1a1.2 1.2 0 0 0 1.2 1.2h1.3' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-copy-outline-regular', size: 13 })
     }
 
     function ExternalOpenIcon() {
-      return h(
-        'svg',
-        {
-          width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M6.5 3.5H4a1.5 1.5 0 0 0-1.5 1.5v7A1.5 1.5 0 0 0 4 13.5h7a1.5 1.5 0 0 0 1.5-1.5V9.5' }),
-        h('path', { d: 'M9.5 2.5h4v4M13.3 2.7 7.8 8.2' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-right-up-outline-regular', size: 13 })
     }
 
     function LocateIcon() {
-      return h(
-        'svg',
-        {
-          width: 12, height: 12, viewBox: '0 0 16 16', fill: 'none',
-          stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round',
-          'aria-hidden': 'true',
-        },
-        h('path', { d: 'M2.2 4.4A1.2 1.2 0 0 1 3.4 3.2h2.8l1.2 1.3h5.2a1.2 1.2 0 0 1 1.2 1.2v6.1a1.2 1.2 0 0 1-1.2 1.2H3.4a1.2 1.2 0 0 1-1.2-1.2V4.4Z' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-folder-open-outline-regular', size: 13 })
     }
 
     // ─── Plugin Apply ────────────────────────────────────────────────────────
@@ -637,13 +631,13 @@ window.__ModuleLoader__.load({
                   key: `d:${dir.path}`,
                   type: 'button',
                   className: 'xht-row xht-dir-row',
-                  style: { paddingLeft: `${10 + depth * 14}px` },
+                  style: { paddingLeft: `${10 + depth * 22}px` },
+                  'aria-expanded': isOpen,
                   onClick: () => toggleDir(dir.path),
-                  title: dir.path,
+                  title: `${dir.path}（${dir.count} 张表）`,
                 },
-                h(ChevronIcon, { expanded: isOpen }),
-                h('span', { className: 'xht-icon xht-folder-icon' }, h(FolderIcon, { size: 13 })),
-                h('span', { className: 'xht-name' }, dir.name),
+                h('span', { className: 'xht-icon xht-folder-icon' }, h(TreeFolderIcon, { expanded: isOpen })),
+                h('span', { className: 'xht-name' }, renderHighlightedName(dir.name, query)),
                 h('span', { className: 'xht-dir-count' }, String(dir.count)),
               ),
             )
@@ -655,7 +649,7 @@ window.__ModuleLoader__.load({
             const isSelected = selectedRelPath === file.relPath
             const sizeLabel = formatSize(file.size)
             const hasEmbeddedEditor = Boolean(window.__XIAHUA_HOST_IPC__?.openTableInEditor)
-            const actionHint = hasEmbeddedEditor ? '双击在虾滑表格编辑器中打开' : '双击使用默认程序打开'
+            const actionHint = hasEmbeddedEditor ? '双击在表格工作台中打开' : '双击使用默认程序打开'
             const tip = sizeLabel ? `${file.relPath}（${sizeLabel}）\n${actionHint}` : `${file.relPath}\n${actionHint}`
             rows.push(
               h(
@@ -665,7 +659,7 @@ window.__ModuleLoader__.load({
                   role: 'button',
                   tabIndex: 0,
                   className: isSelected ? 'xht-row xht-file-row xht-file-selected' : 'xht-row xht-file-row',
-                  style: { paddingLeft: `${14 + depth * 14}px` },
+                  style: { paddingLeft: `${10 + depth * 22}px` },
                   onClick: () => setSelectedRelPath(file.relPath),
                   onDoubleClick: () => openFileInEditorOrOS(file),
                   onKeyDown: (e) => {
@@ -676,17 +670,9 @@ window.__ModuleLoader__.load({
                   },
                   title: tip,
                 },
-                h('span', { className: 'xht-icon xht-file-icon' }, h(TableIcon, { size: 13 })),
-                h('span', { className: 'xht-name' }, file.name),
-                h(
-                  'span',
-                  {
-                    className: file.ext === 'CSV' || file.ext === 'TSV'
-                      ? 'xht-ext xht-ext-csv'
-                      : 'xht-ext xht-ext-xlsx',
-                  },
-                  isCopied ? '已复制' : file.ext,
-                ),
+                h('span', { className: 'xht-icon xht-file-icon' }, h(ExcelFileIcon, { size: 16 })),
+                h('span', { className: 'xht-name' }, renderHighlightedName(file.name, query)),
+                isCopied ? h('span', { className: 'xht-copied-hint' }, '已复制') : null,
                 h(
                   'span',
                   { className: 'xht-file-actions' },
@@ -776,52 +762,26 @@ window.__ModuleLoader__.load({
                 title: '拖拽调整策划表格面板宽度',
               }),
 
-              // 面板顶部栏（高度与 DSH 顶栏齐平，右侧留出固定开关按钮空间）
+              // 面板顶部栏（与 DSH 原生右侧边栏 header 1:1 统一：静谧标题 + 轻量化工具图标，右侧留出独立开关按钮位）
               h(
                 'div',
                 { className: 'xht-header' },
                 h(
                   'div',
-                  { className: 'xht-header-title-group' },
+                  {
+                    className: 'xht-header-title-group',
+                    title: hasValidFolder
+                      ? `${data.profileName ? `环境：${data.profileName}\n` : ''}目录：${data.excelFolder}`
+                      : (data.profileName ? `当前环境：${data.profileName}` : '策划表格目录'),
+                  },
                   h('span', { className: 'xht-header-title' }, '策划表格'),
-                  data.profileName
-                    ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'xht-profile-chip',
-                        title: `当前项目环境：${data.profileName}（点击前往「设置 → 游戏项目」切换或修改）`,
-                        onClick: openProjectSettings,
-                      },
-                      data.profileName,
-                    )
+                  hasValidFolder && !loading
+                    ? h('span', { className: 'xht-header-count' }, String(totalCount))
                     : null,
                 ),
                 h(
                   'div',
                   { className: 'xht-header-actions' },
-                  hasValidFolder
-                    ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'xht-icon-btn',
-                        title: '在系统资源管理器中打开表格目录',
-                        onClick: () => void openFolderInOS(),
-                      },
-                      h(FolderOpenIcon),
-                    )
-                    : null,
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'xht-icon-btn',
-                      title: '配置项目表格目录（设置 → 游戏项目）',
-                      onClick: openProjectSettings,
-                    },
-                    h(SettingsIcon),
-                  ),
                   h(
                     'button',
                     {
@@ -833,10 +793,32 @@ window.__ModuleLoader__.load({
                     },
                     h(RefreshIcon, { spinning: loading }),
                   ),
+                  hasValidFolder
+                    ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'xht-icon-btn',
+                        title: `在资源管理器中打开\n${data.excelFolder}`,
+                        onClick: () => void openFolderInOS(),
+                      },
+                      h(FolderOpenIcon),
+                    )
+                    : null,
+                  h(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'xht-icon-btn',
+                      title: '目录设置（设置 → 游戏项目）',
+                      onClick: openProjectSettings,
+                    },
+                    h(SettingsIcon),
+                  ),
                 ),
               ),
 
-              // 搜索与展开控制条
+              // 搜索栏（与 DSH 原生 FileNavigator .searchBar / .searchField 1:1 一致）
               hasValidFolder
                 ? h(
                   'div',
@@ -847,67 +829,57 @@ window.__ModuleLoader__.load({
                     h('span', { className: 'xht-search-icon' }, h(SearchIcon)),
                     h('input', {
                       ref: inputRef,
-                      type: 'text',
+                      type: 'search',
                       className: 'xht-search-input',
-                      placeholder: '搜索表格名或子目录...',
+                      placeholder: '搜索表格...',
+                      autoComplete: 'off',
+                      spellCheck: false,
                       value: query,
                       onChange: (e) => setQuery(e.target.value),
+                      onKeyDown: (e) => {
+                        if (e.key === 'Escape' && query) {
+                          e.preventDefault()
+                          setQuery('')
+                        }
+                      },
                     }),
+                    allDirPaths.length > 0 && !isSearching
+                      ? h(
+                        'button',
+                        {
+                          type: 'button',
+                          className: 'xht-search-tool',
+                          title: expandedDirs.size > 0 ? '折叠全部目录' : '展开全部目录',
+                          onClick: toggleAllDirs,
+                        },
+                        h(CollapseAllIcon),
+                      )
+                      : null,
                     query
                       ? h(
                         'button',
                         {
                           type: 'button',
-                          className: 'xht-clear-btn',
+                          className: 'xht-search-tool',
                           title: '清除搜索',
                           onClick: () => {
                             setQuery('')
                             inputRef.current?.focus()
                           },
                         },
-                        '×',
+                        h(ClearIcon),
                       )
                       : null,
                   ),
-                  allDirPaths.length > 0
-                    ? h(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'xht-icon-btn xht-toolbar-btn',
-                        title: expandedDirs.size > 0 ? '折叠全部目录' : '展开全部目录',
-                        onClick: toggleAllDirs,
-                      },
-                      h(CollapseAllIcon),
-                    )
-                    : null,
                 )
                 : null,
 
-              // 绑定目录与统计行
-              hasValidFolder
+              // 仅在搜索时显示轻量结果计数（对齐 DSH 原生 FileNavigator .searchStatus）
+              hasValidFolder && isSearching
                 ? h(
-                  'div',
-                  { className: 'xht-meta-bar' },
-                  h(
-                    'button',
-                    {
-                      type: 'button',
-                      className: 'xht-meta-path',
-                      title: `项目表格目录：${data.excelFolder}\n点击在资源管理器中打开`,
-                      onClick: () => void openFolderInOS(),
-                    },
-                    shortFolderLabel(data.excelFolder),
-                  ),
-                  h(
-                    'span',
-                    { className: 'xht-meta-count' },
-                    loading
-                      ? '扫描中...'
-                      : isSearching
-                        ? `${matchedCount} / ${totalCount} 张`
-                        : `${totalCount} 张表`,
-                  ),
+                  'p',
+                  { className: 'xht-search-status', 'aria-live': 'polite' },
+                  `找到 ${matchedCount} 个结果`,
                 )
                 : null,
 
@@ -1394,20 +1366,20 @@ window.__ModuleLoader__.load({
             transition: none;
           }
 
-          /* 面板关闭时：在右上角图标条内为独立按钮让出精准 32px（28px 按钮 + 4px 间距），与 DSH 原生按钮齐平排成一行 */
+          /* 面板关闭时：在右上角图标条内为独立按钮让出精准 36px（28px 按钮 + 8px 间距，与 DSH 原生 headerUtilities 8px 间距完全一致） */
           body:not([data-xiahua-tables-open]) [data-sidebar-right-expand] {
-            margin-right: 30px;
+            margin-right: 36px;
           }
           body:not([data-xiahua-tables-open]) [data-sidebar-right-panel] [data-sidebar-right-toggle] {
             margin-right: 36px;
           }
 
-          /* 独立右上角开关按钮（28×28，与 DSH 分屏 / 全屏 / 右侧边栏按钮完全同尺寸、同高度、同 hover） */
+          /* 独立右上角开关按钮（28×28、15px 图标、top: 11px / right: 12px，与 DSH 原生 ExpandButton 像素级齐平） */
           .xht-toggle-btn {
             box-sizing: border-box;
             position: fixed;
-            top: 10px;
-            right: 10px;
+            top: 11px;
+            right: 12px;
             z-index: 46;
             display: inline-flex;
             align-items: center;
@@ -1417,23 +1389,31 @@ window.__ModuleLoader__.load({
             padding: 0;
             border: none;
             border-radius: var(--dsw-radius-sm, 6px);
-            corner-shape: superellipse(1.5);
             background: transparent;
             color: var(--dsw-alias-label-secondary);
             cursor: pointer;
             pointer-events: auto;
             transition: background 120ms ease, color 120ms ease;
           }
+          .xht-toggle-btn svg {
+            width: 15px;
+            height: 15px;
+          }
           .xht-toggle-btn:hover {
             background: var(--dsw-alias-interactive-bg-hover);
             color: var(--dsw-alias-label-primary);
           }
+          /* 面板展开时保持与 DSH 原生 SidebarRight 收起按钮一致的静谧透明态（仅 hover 出现底色，避免常驻灰块） */
           .xht-toggle-btn-open {
+            background: transparent;
+            color: var(--dsw-alias-label-secondary);
+          }
+          .xht-toggle-btn-open:hover {
             background: var(--dsw-alias-interactive-bg-hover);
             color: var(--dsw-alias-label-primary);
           }
 
-          /* 独立右侧停靠面板 */
+          /* 独立右侧停靠面板（背景与边框 1:1 对齐 DSH 原生右侧边栏 ui-dockkit .tabHost 与 ui-sidebar-files .navigator） */
           .xht-panel,
           .xht-panel *,
           .xht-panel *::before,
@@ -1450,21 +1430,22 @@ window.__ModuleLoader__.load({
             display: flex;
             flex-direction: column;
             min-width: 0;
-            background: var(--dsw-specific-sidebar-fill, var(--dsw-alias-bg-base));
-            border-left: 0.5px solid var(--dsw-alias-border-l3);
+            background: var(--dsw-alias-bg-base);
+            border-left: 0.5px solid var(--dsw-alias-border-l4, var(--dsw-alias-border-l3));
             color: var(--dsw-alias-label-primary);
-            font-size: 13px;
+            font-size: var(--dsh-content-font-size-secondary, 13px);
+            line-height: 1.5;
             pointer-events: auto;
             overflow: hidden;
           }
 
-          /* 左侧拖拽调宽条 */
+          /* 左侧拖拽调宽条（与 DSH ui-dockkit .divider 悬浮渐变手感一致） */
           .xht-resize-handle {
             position: absolute;
             top: 0;
             bottom: 0;
-            left: -3px;
-            width: 7px;
+            left: -4px;
+            width: 8px;
             z-index: 5;
             cursor: col-resize;
             touch-action: none;
@@ -1474,60 +1455,47 @@ window.__ModuleLoader__.load({
             position: absolute;
             top: 0;
             bottom: 0;
-            left: 3px;
-            width: 1.5px;
-            background: transparent;
-            transition: background 120ms ease;
+            left: 3.5px;
+            width: 1px;
+            background: linear-gradient(to bottom, transparent, var(--dsw-alias-label-caption) 50%, transparent);
+            opacity: 0;
+            transition: opacity 120ms ease-out;
           }
           .xht-resize-handle:hover::after,
           .xht-resize-active::after {
-            background: var(--dsw-alias-label-caption, var(--dsw-alias-border-l1));
+            opacity: 1;
           }
 
-          /* 顶部栏：与 DSH tabStrip / header 对齐，右侧预留独立按钮位置 */
+          /* 顶部栏：50px 高度对齐 DSH 会话顶栏，右侧留出固定开关按钮位，无冗余胶囊标签 */
           .xht-header {
             display: flex;
             align-items: center;
             justify-content: space-between;
             gap: 6px;
-            height: 48px;
-            padding: 10px 44px 10px 14px;
+            height: 50px;
+            padding: 0 42px 0 16px;
             border-bottom: 0.5px solid var(--dsw-alias-border-l3);
             flex: none;
           }
           .xht-header-title-group {
             display: flex;
-            align-items: center;
+            align-items: baseline;
             gap: 6px;
             min-width: 0;
           }
           .xht-header-title {
-            font-size: 13.5px;
-            font-weight: 600;
+            font-size: 13px;
+            font-weight: 500;
             color: var(--dsw-alias-label-primary);
-            white-space: nowrap;
-            flex: none;
-          }
-          .xht-profile-chip {
-            max-width: 112px;
-            height: 20px;
-            padding: 0 7px;
-            border: 0.5px solid var(--dsw-alias-border-l2);
-            border-radius: 999px;
-            background: var(--dsw-alias-bg-layer-1);
-            color: var(--dsw-alias-label-secondary);
-            font-size: 11px;
-            line-height: 18px;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
-            cursor: pointer;
-            transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
           }
-          .xht-profile-chip:hover {
-            background: var(--dsw-alias-interactive-bg-hover);
-            color: var(--dsw-alias-label-primary);
-            border-color: var(--dsw-alias-border-l1);
+          .xht-header-count {
+            flex: none;
+            font-size: 12px;
+            font-variant-numeric: tabular-nums;
+            color: var(--dsw-alias-label-tertiary);
           }
           .xht-header-actions {
             display: flex;
@@ -1541,7 +1509,6 @@ window.__ModuleLoader__.load({
             padding: 0;
             border: none;
             border-radius: var(--dsw-radius-sm, 6px);
-            corner-shape: superellipse(1.5);
             background: transparent;
             color: var(--dsw-alias-label-secondary);
             display: inline-flex;
@@ -1550,6 +1517,10 @@ window.__ModuleLoader__.load({
             cursor: pointer;
             flex: none;
             transition: background 120ms ease, color 120ms ease;
+          }
+          .xht-icon-btn svg {
+            width: 15px;
+            height: 15px;
           }
           .xht-icon-btn:hover:not(:disabled) {
             background: var(--dsw-alias-interactive-bg-hover);
@@ -1560,126 +1531,95 @@ window.__ModuleLoader__.load({
             cursor: default;
           }
 
-          /* 搜索工具栏 */
+          /* 搜索栏：1:1 对齐 DSH ui-sidebar-files FilesBody.module.css (.searchBar / .searchField) */
           .xht-toolbar {
-            display: flex;
-            align-items: center;
-            gap: 6px;
-            padding: 8px 10px 6px;
-            flex: none;
+            flex: 0 0 auto;
+            height: 42px;
+            padding: 8px 8px 4px;
           }
           .xht-search-box {
-            flex: 1;
-            min-width: 0;
-            height: 30px;
             display: flex;
             align-items: center;
-            gap: 6px;
-            padding: 0 8px;
-            border-radius: var(--dsw-radius-md, 8px);
-            corner-shape: superellipse(1.5);
-            border: 0.5px solid var(--dsw-alias-border-l2);
+            gap: 4px;
+            height: 100%;
+            padding: 0 4px 0 8px;
             background: var(--dsw-alias-bg-layer-1);
-            transition: border-color 120ms ease, background 120ms ease;
+            border: 0.5px solid var(--dsw-alias-border-l4, var(--dsw-alias-border-l3));
+            border-radius: var(--dsw-radius-md, 8px);
+            transition: border-color 120ms ease;
           }
           .xht-search-box:focus-within {
-            border-color: var(--dsw-alias-border-l1);
-            background: var(--dsw-alias-bg-base);
+            border-color: var(--dsw-alias-state-business-primary, var(--dsw-alias-border-l1));
           }
           .xht-search-icon {
             display: inline-flex;
+            align-items: center;
             color: var(--dsw-alias-label-tertiary);
             flex: none;
           }
           .xht-search-input {
-            flex: 1;
+            flex: 1 1 auto;
             min-width: 0;
+            padding: 0 4px;
             border: none;
             outline: none;
             background: transparent;
             color: var(--dsw-alias-label-primary);
-            font-size: 12.5px;
+            font: inherit;
           }
           .xht-search-input::placeholder {
-            color: var(--dsw-alias-label-tertiary);
+            color: var(--dsw-alias-label-dimmed, var(--dsw-alias-label-tertiary));
           }
-          .xht-clear-btn {
-            width: 18px;
-            height: 18px;
+          .xht-search-input::-webkit-search-cancel-button {
+            display: none;
+          }
+          .xht-search-tool {
+            width: 24px;
+            height: 24px;
             padding: 0;
             border: none;
-            border-radius: 999px;
+            border-radius: var(--dsw-radius-sm, 6px);
             background: transparent;
-            color: var(--dsw-alias-label-tertiary);
-            font-size: 14px;
-            line-height: 1;
+            color: var(--dsw-alias-label-secondary);
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
             cursor: pointer;
             flex: none;
+            transition: background 120ms ease, color 120ms ease;
           }
-          .xht-clear-btn:hover {
+          .xht-search-tool:hover {
             background: var(--dsw-alias-interactive-bg-hover);
             color: var(--dsw-alias-label-primary);
           }
-          .xht-toolbar-btn {
-            width: 30px;
-            height: 30px;
+          .xht-search-status {
+            flex: 0 0 auto;
+            margin: 0;
+            padding: 2px 16px 0;
+            color: var(--dsw-alias-label-tertiary);
+            font-size: 12px;
+            line-height: 1.4;
           }
 
-          /* 绑定目录元信息行 */
-          .xht-meta-bar {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 8px;
-            padding: 4px 12px 6px;
-            border-bottom: 0.5px solid var(--dsw-alias-border-l3);
-            font-size: 11px;
-            color: var(--dsw-alias-label-tertiary);
-            flex: none;
-          }
-          .xht-meta-path {
-            flex: 1;
-            min-width: 0;
-            padding: 0;
-            border: none;
-            background: transparent;
-            color: var(--dsw-alias-label-tertiary);
-            font-size: 11px;
-            text-align: left;
-            overflow: hidden;
-            text-overflow: ellipsis;
-            white-space: nowrap;
-            cursor: pointer;
-          }
-          .xht-meta-path:hover {
-            color: var(--dsw-alias-label-primary);
-            text-decoration: underline;
-          }
-          .xht-meta-count {
-            flex: none;
-            font-variant-numeric: tabular-nums;
-            color: var(--dsw-alias-label-secondary);
-          }
-
-          /* 列表主体 */
+          /* 列表主体：1:1 对齐 DSH ui-sidebar-files FileTree.module.css */
           .xht-body {
-            flex: 1;
+            flex: 1 1 auto;
             min-height: 0;
-            overflow-y: auto;
-            padding: 6px;
+            margin-right: 2px;
+            padding: 6px 6px 12px 8px;
+            overflow: auto;
+            scrollbar-gutter: stable;
           }
           .xht-tree {
             display: flex;
             flex-direction: column;
-            gap: 1px;
+            gap: 0;
           }
           .xht-row {
             width: 100%;
-            min-height: 29px;
-            padding: 4px 8px;
+            padding: 5px 10px;
             border: none;
-            border-radius: var(--dsw-radius-sm, 6px);
-            corner-shape: superellipse(1.5);
+            border-radius: var(--dsw-radius-md, 8px);
             background: transparent;
             color: var(--dsw-alias-label-primary);
             display: flex;
@@ -1687,79 +1627,58 @@ window.__ModuleLoader__.load({
             gap: 6px;
             text-align: left;
             cursor: pointer;
-            font-size: 12.5px;
-            line-height: 1.35;
+            font: inherit;
             user-select: none;
             transition: background 100ms ease;
           }
           .xht-row:hover {
             background: var(--dsw-alias-interactive-bg-hover);
           }
-          .xht-file-selected {
-            background: var(--dsw-alias-interactive-bg-hover);
+          .xht-file-selected,
+          .xht-file-selected:hover {
+            background: var(--dsw-alias-interactive-bg-active, var(--dsw-alias-interactive-bg-hover));
           }
           .xht-dir-row {
-            font-weight: 500;
+            font-weight: 400;
             color: var(--dsw-alias-label-primary);
-          }
-          .xht-chevron {
-            flex: none;
-            color: var(--dsw-alias-label-tertiary);
-            transition: transform 140ms ease;
-          }
-          .xht-chevron-open {
-            transform: rotate(90deg);
           }
           .xht-icon {
             display: inline-flex;
             align-items: center;
-            flex: none;
+            justify-content: center;
+            flex: 0 0 auto;
           }
           .xht-folder-icon {
-            color: var(--dsw-alias-label-secondary);
+            color: var(--dsw-alias-label-tertiary);
           }
           .xht-file-icon {
-            color: #16a34a;
+            color: var(--dsw-static-green-500, #22c55e);
+          }
+          .xht-file-type-icon {
+            display: block;
+            flex: 0 0 auto;
           }
           .xht-name {
-            flex: 1;
+            flex: 1 1 auto;
             min-width: 0;
             overflow: hidden;
             text-overflow: ellipsis;
             white-space: nowrap;
           }
+          .xht-match {
+            color: var(--dsw-alias-state-business-primary, #2563eb);
+            background: transparent;
+          }
           .xht-dir-count {
             flex: none;
-            font-size: 11px;
+            font-size: 11.5px;
             color: var(--dsw-alias-label-tertiary);
             font-variant-numeric: tabular-nums;
           }
-          .xht-ext {
+          .xht-copied-hint {
             flex: none;
-            font-size: 10px;
-            font-weight: 500;
-            padding: 1px 5px;
-            border-radius: 4px;
-            letter-spacing: 0.02em;
-          }
-          .xht-ext-xlsx {
-            background: rgba(22, 163, 74, 0.11);
-            color: #15803d;
-          }
-          .xht-ext-csv {
-            background: rgba(37, 99, 235, 0.11);
-            color: #1d4ed8;
-          }
-          [data-ds-dark-theme] .xht-ext-xlsx {
-            background: rgba(74, 222, 128, 0.14);
-            color: #86efac;
-          }
-          [data-ds-dark-theme] .xht-ext-csv {
-            background: rgba(96, 165, 250, 0.14);
-            color: #93c5fd;
-          }
-          [data-ds-dark-theme] .xht-file-icon {
-            color: #4ade80;
+            font-size: 11px;
+            color: var(--dsw-alias-label-tertiary);
           }
 
           /* 文件行悬浮快捷操作（复制路径 / 资源管理器定位 / 默认程序打开） */
@@ -1773,8 +1692,8 @@ window.__ModuleLoader__.load({
           .xht-file-row:focus-within .xht-file-actions {
             display: inline-flex;
           }
-          .xht-file-row:hover .xht-ext,
-          .xht-file-row:focus-within .xht-ext {
+          .xht-file-row:hover .xht-copied-hint,
+          .xht-file-row:focus-within .xht-copied-hint {
             display: none;
           }
           .xht-mini-btn {
@@ -1782,7 +1701,7 @@ window.__ModuleLoader__.load({
             height: 22px;
             padding: 0;
             border: none;
-            border-radius: 5px;
+            border-radius: var(--dsw-radius-sm, 6px);
             background: transparent;
             color: var(--dsw-alias-label-secondary);
             display: inline-flex;
