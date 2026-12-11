@@ -192,7 +192,7 @@ export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInf
 
   const appVersion = stripVersionPrefix(process.env.XIAHUA_APP_VERSION)
     || readPackageJsonField(desktopPkg, (p) => p?.version)
-    || '1.0.1'
+    || '1.1.0'
   const electronVersion = stripVersionPrefix(process.env.XIAHUA_ELECTRON_VERSION)
     || stripVersionPrefix(
       readPackageJsonField(desktopPkg, (p) => p?.devDependencies?.electron || p?.dependencies?.electron),

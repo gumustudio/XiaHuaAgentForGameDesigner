@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.0.1-111827?style=flat-square" alt="Release v1.0.1" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.1.0-111827?style=flat-square" alt="Release v1.1.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20(MIT)-2563EB?style=flat-square" alt="DeepSeek Harness" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 方式一：直接安装 Windows Release（推荐）
 
-1. 前往 [**Releases 页面**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) 下载最新 Windows 安装包（如 `XiaHua-1.0.1-Setup-win-x64.exe`）；
+1. 前往 [**Releases 页面**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) 下载最新 Windows 安装包（如 `XiaHua-1.1.0-Setup-win-x64.exe`）；
 2. 双击安装并启动（**无需预先安装 Node.js 或 Git**，内置全部运行时）；
 3. 首次打开后，在左下角 **「设置 → 模型」** 填入任意兼容大模型 API Key，在 **「设置 → 游戏项目」** 绑定你的策划表格目录即可开用。
 

@@ -33,7 +33,7 @@ const STAGING_ROOT = path.join(DESKTOP_ROOT, 'build-staging');
 const DIST_ROOT = path.join(DESKTOP_ROOT, 'dist');
 
 const PKG = JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
-const APP_VERSION = PKG.version || '1.0.1';
+const APP_VERSION = PKG.version || '1.1.0';
 
 // 仅在包根目录跳过的纯测试/CI 目录（严禁跳过 docs/、assets/、skills/ 或任何运行态子目录）
 const SKIP_ROOT_DIRS = new Set([
@@ -531,6 +531,7 @@ exports.default = async function afterPack(context) {
     path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-speech-to-text-sensevoice', 'package.json'),
     path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs'),
     path.join(resourcesDir, 'xiahua', 'knowledge', '01-虾滑工作台指南', '功能总览与改表协作.md'),
+    path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-knowledge', 'client.js'),
   ];
   for (const probe of requiredProbes) {
     if (!fs.existsSync(probe)) throw new Error('[afterPack] missing critical runtime asset: ' + probe);
