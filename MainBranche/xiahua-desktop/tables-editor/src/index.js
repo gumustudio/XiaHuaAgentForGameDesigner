@@ -41,6 +41,36 @@ function formatRelativeTime(ts) {
   return `${d.getMonth() + 1}/${d.getDate()}`;
 }
 
+function formatParentFolder(fullPath) {
+  const clean = String(fullPath || '').trim().replace(/\\/g, '/');
+  const parts = clean.split('/').filter(Boolean);
+  if (parts.length <= 1) return '';
+  if (parts.length === 2) return parts[0];
+  return parts.slice(-3, -1).join(' / ');
+}
+
+/* 1:1 DSH 原生 1px non-scaling-stroke 图标与 FileTypeIcon(excel) */
+const SVG_EXCEL_FILE = (size = 16) => `
+  <svg width="${size}" height="${size}" viewBox="0 0 28 28" fill="none" class="xte-file-icon" aria-hidden="true">
+    <path d="M8.48924 28H19.5108C21.6479 28 22.7165 28 23.5594 27.6509C24.6833 27.1853 25.5762 26.2924 26.0417 25.1685C26.3909 24.3256 26.3909 23.257 26.3909 21.1199V8.79443C26.3909 8.32877 26.3909 8.09593 26.3471 7.87507C26.2887 7.58058 26.173 7.30042 26.0067 7.05048C25.882 6.86303 25.7177 6.69799 25.3893 6.36792L20.0611 1.01354C19.7304 0.681235 19.5651 0.515081 19.3769 0.38885C19.126 0.220541 18.8443 0.103463 18.5481 0.0443412C18.3259 0 18.0915 0 17.6226 0H8.48924C6.35209 0 5.28351 0 4.4406 0.349145C3.31672 0.814671 2.4238 1.70759 1.95828 2.83147C1.60913 3.67438 1.60913 4.74296 1.60913 6.88011V21.1199C1.60913 23.257 1.60913 24.3256 1.95828 25.1685C2.4238 26.2924 3.31672 27.1853 4.4406 27.6509C5.28351 28 6.35209 28 8.48924 28Z" fill="currentColor"/>
+    <path d="M26.3909 7.37445L19.0525 0V3.77445C19.0525 4.89271 19.0525 5.45184 19.2352 5.89289C19.4788 6.48096 19.946 6.94818 20.5341 7.19176C20.9751 7.37445 21.5342 7.37445 22.6525 7.37445H26.3909Z" fill="#ffffff" fill-opacity="0.7"/>
+    <g color="#ffffff">
+      <path d="M14 11.5H11.4C10.5599 11.5 10.1399 11.5 9.81901 11.6635C9.53677 11.8073 9.3073 12.0368 9.16349 12.319C9 12.6399 9 13.0599 9 13.9V16.5M14 11.5H16.6C17.4401 11.5 17.8601 11.5 18.181 11.6635C18.4632 11.8073 18.6927 12.0368 18.8365 12.319C19 12.6399 19 13.0599 19 13.9V16.5M14 11.5V21.5M14 21.5H16.6C17.4401 21.5 17.8601 21.5 18.181 21.3365C18.4632 21.1927 18.6927 20.9632 18.8365 20.681C19 20.3601 19 19.9401 19 19.1V16.5M14 21.5H11.4C10.5599 21.5 10.1399 21.5 9.81901 21.3365C9.53677 21.1927 9.3073 20.9632 9.16349 20.681C9 20.3601 9 19.9401 9 19.1V16.5M19 16.5H9" stroke="currentColor" stroke-width="1.2"/>
+    </g>
+  </svg>
+`;
+
+const SVG_PLUS = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke-width="1.2" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M8 2.5V13.5M2.5 8H13.5" stroke="currentColor"/></svg>`;
+const SVG_CLOSE = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke-width="1.15" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5" stroke="currentColor"/></svg>`;
+const SVG_SAVE = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.05" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 1.5h8l3 3v9a1 1 0 0 1-1 1h-10a1 1 0 0 1-1-1v-11a1 1 0 0 1 1-1Z"/><path d="M4.5 1.5v4h6v-4M4 14.5v-6h7v6"/></svg>`;
+const SVG_REFRESH = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M14.5 8C14.5 9.2855 14.1188 10.5422 13.4045 11.611C12.6903 12.6799 11.6752 13.5129 10.4875 14.0049C9.2998 14.4968 7.993 14.6255 6.7321 14.3747C5.4713 14.124 4.3131 13.505 3.4041 12.596C2.4951 11.687 1.8761 10.5288 1.6254 9.268C1.3746 8.0072 1.5033 6.7003 1.9953 5.5126C2.4872 4.3249 3.3203 3.3098 4.3891 2.5956C5.458 1.8813 6.7146 1.5001 8.0001 1.5C9.9001 1.5 11.7001 2.3 13.0001 3.6L14.5001 5.1" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M14.5 1.5V5.1H10.9" stroke="currentColor"/></svg>`;
+const SVG_FOLDER = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M12.3994 13.5986H2.04956C1.49728 13.5986 1.04956 13.1509 1.04956 12.5986V3.40137C1.04956 2.84908 1.49728 2.40137 2.04956 2.40137H4.76632C5.01016 2.40137 5.24561 2.49046 5.42836 2.6519L6.94088 3.98799C7.12364 4.14943 7.35908 4.23852 7.60293 4.23852H12.3994C12.9517 4.23852 13.3994 4.68624 13.3994 5.23852V7.16991" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M2.55911 7.93683C2.67584 7.49906 3.07229 7.19446 3.52536 7.19446H13.6491C14.3061 7.19446 14.7846 7.81725 14.6153 8.45209L13.4411 12.856C13.3244 13.2938 12.9279 13.5984 12.4748 13.5984H2.35113C1.69411 13.5984 1.21562 12.9756 1.38489 12.3407L2.55911 7.93683Z" stroke="currentColor"/></svg>`;
+const SVG_CLOCK = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="6.5" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M8 4V8.5L11 10" stroke="currentColor"/></svg>`;
+const SVG_CHEVRON_DOWN = `<svg width="12" height="12" viewBox="1 1 14 14" fill="none" stroke-width="1" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M4 6L7.29289 9.29289C7.68342 9.68342 8.31658 9.68342 8.70711 9.29289L12 6" stroke="currentColor"/></svg>`;
+const SVG_USER = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><circle vector-effect="non-scaling-stroke" cx="8" cy="4.5" r="2.75" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M1.5 14C1.5 10.75 4.75 9.5 8 9.5C11.25 9.5 14.5 10.75 14.5 14" stroke="currentColor"/></svg>`;
+const SVG_INFO = `<svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="6.5" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M8 7V11M8 4.5V5.5" stroke="currentColor"/></svg>`;
+const SVG_TABLE_EMPTY = `<svg width="26" height="26" viewBox="0 0 16 16" fill="none" stroke-width="1" aria-hidden="true"><path vector-effect="non-scaling-stroke" d="M13.5 1.5H2.5C1.94772 1.5 1.5 1.94772 1.5 2.5V13.5C1.5 14.0523 1.94772 14.5 2.5 14.5H13.5C14.0523 14.5 14.5 14.0523 14.5 13.5V2.5C14.5 1.94772 14.0523 1.5 13.5 1.5Z" stroke="currentColor"/><path vector-effect="non-scaling-stroke" d="M1.5 5.5H14.5M1.5 10H14.5M6 5.5V14.5" stroke="currentColor"/></svg>`;
+
 function createTablesEditor(mountEl, hooks = {}) {
   const tablesApi = window.xiahuaAPI?.tables;
   if (!tablesApi) {
@@ -90,28 +120,31 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   mountEl.innerHTML = `
     <div class="xte-root">
-      <div class="xte-tabbar">
+      <div class="xte-tabbar xte-hidden" data-xte="tabbar">
         <div class="xte-tabs-scroll" data-xte="tabs"></div>
         <div class="xte-tabbar-right">
-          <button type="button" class="xte-btn xte-btn-ghost" data-xte="btn-open-local" title="打开本地表格文件 (.xlsx / .csv)">+ 打开表格</button>
-          <button type="button" class="xte-btn" data-xte="btn-recent-toggle" title="查看最近打开的表格记录">最近打开 ▾</button>
+          <button type="button" class="xte-btn xte-btn-ghost" data-xte="btn-open-local" title="打开本地表格文件 (.xlsx / .csv)">${SVG_PLUS}<span>打开</span></button>
+          <button type="button" class="xte-btn xte-btn-ghost" data-xte="btn-recent-toggle" title="查看最近打开的表格记录">${SVG_CLOCK}<span>最近</span>${SVG_CHEVRON_DOWN}</button>
           <div class="xte-recent-menu xte-hidden" data-xte="recent-menu"></div>
         </div>
       </div>
 
       <div class="xte-toolbar xte-hidden" data-xte="toolbar">
         <div class="xte-toolbar-group">
-          <button type="button" class="xte-btn xte-btn-primary" data-xte="btn-save" title="保存到本地磁盘 (Ctrl+S)">保存</button>
-          <button type="button" class="xte-btn" data-xte="btn-reload" title="从磁盘重新读取当前表格">刷新</button>
-          <button type="button" class="xte-btn xte-btn-ghost" data-xte="btn-reveal" title="在系统资源管理器中定位文件">定位文件</button>
+          <button type="button" class="xte-btn xte-btn-save" data-xte="btn-save" title="保存到本地磁盘 (Ctrl+S)">${SVG_SAVE}<span data-xte="save-label">保存</span></button>
+          <button type="button" class="xte-icon-btn" data-xte="btn-reload" title="从磁盘重新读取当前表格">${SVG_REFRESH}</button>
+          <button type="button" class="xte-icon-btn" data-xte="btn-reveal" title="在系统资源管理器中定位文件">${SVG_FOLDER}</button>
           <span class="xte-save-status" data-xte="save-status">已同步</span>
         </div>
         <div class="xte-toolbar-group">
-          <button type="button" class="xte-btn" data-xte="btn-only-mine" title="仅显示当前使用者负责的数据行（仅视图筛选，不修改真实单元格）">只看自己</button>
+          <button type="button" class="xte-btn xte-btn-ghost xte-onlymine-btn" data-xte="btn-only-mine" title="仅显示当前使用者负责的数据行（仅视图筛选，不修改真实单元格）">
+            <span class="xte-onlymine-dot" aria-hidden="true"></span>
+            <span data-xte="onlymine-label">只看自己</span>
+          </button>
           <select class="xte-select" data-xte="owner-col-select" title="选择负责人筛选列"></select>
           <span class="xte-chip xte-hidden" data-xte="match-chip"></span>
           <span class="xte-divider"></span>
-          <button type="button" class="xte-chip xte-chip-btn" data-xte="btn-user-chip" title="点击前往「设置 → 策划表格」修改使用者名称"></button>
+          <button type="button" class="xte-user-btn" data-xte="btn-user-chip" title="点击前往「设置 → 策划表格」修改使用者名称">${SVG_USER}<span data-xte="user-label"></span></button>
         </div>
       </div>
 
@@ -128,19 +161,23 @@ function createTablesEditor(mountEl, hooks = {}) {
   `;
 
   const dom = {
+    tabbar: mountEl.querySelector('[data-xte="tabbar"]'),
     tabs: mountEl.querySelector('[data-xte="tabs"]'),
     btnOpenLocal: mountEl.querySelector('[data-xte="btn-open-local"]'),
     btnRecentToggle: mountEl.querySelector('[data-xte="btn-recent-toggle"]'),
     recentMenu: mountEl.querySelector('[data-xte="recent-menu"]'),
     toolbar: mountEl.querySelector('[data-xte="toolbar"]'),
     btnSave: mountEl.querySelector('[data-xte="btn-save"]'),
+    saveLabel: mountEl.querySelector('[data-xte="save-label"]'),
     btnReload: mountEl.querySelector('[data-xte="btn-reload"]'),
     btnReveal: mountEl.querySelector('[data-xte="btn-reveal"]'),
     saveStatus: mountEl.querySelector('[data-xte="save-status"]'),
     btnOnlyMine: mountEl.querySelector('[data-xte="btn-only-mine"]'),
+    onlyMineLabel: mountEl.querySelector('[data-xte="onlymine-label"]'),
     ownerColSelect: mountEl.querySelector('[data-xte="owner-col-select"]'),
     matchChip: mountEl.querySelector('[data-xte="match-chip"]'),
     btnUserChip: mountEl.querySelector('[data-xte="btn-user-chip"]'),
+    userLabel: mountEl.querySelector('[data-xte="user-label"]'),
     banner: mountEl.querySelector('[data-xte="banner"]'),
     stage: mountEl.querySelector('[data-xte="stage"]'),
     emptyView: mountEl.querySelector('[data-xte="empty-view"]'),
@@ -248,16 +285,16 @@ function createTablesEditor(mountEl, hooks = {}) {
   // ─── 渲染视图（Tabs / Toolbar / Banner / Empty / Recent Menu） ────────────
 
   function renderTabs() {
+    dom.tabbar.classList.toggle('xte-hidden', tabs.length === 0);
     dom.tabs.innerHTML = tabs
       .map((t) => {
         const isActive = t.key === activeKey;
-        const isCsv = t.ext === 'CSV' || t.ext === 'TSV';
         return `
           <div class="xte-tab ${isActive ? 'is-active' : ''}" data-tab-key="${escapeHtml(t.key)}" title="${escapeHtml(t.filePath)}">
-            <span class="xte-tab-ext ${isCsv ? 'is-csv' : ''}">${escapeHtml(t.ext)}</span>
+            ${SVG_EXCEL_FILE(15)}
             <span class="xte-tab-name">${escapeHtml(t.fileName)}</span>
             ${t.dirty ? '<span class="xte-tab-dirty" title="有未保存的修改"></span>' : ''}
-            <button type="button" class="xte-tab-close" data-tab-close="${escapeHtml(t.key)}" title="关闭标签">×</button>
+            <button type="button" class="xte-tab-close" data-tab-close="${escapeHtml(t.key)}" title="关闭标签">${SVG_CLOSE}</button>
           </div>
         `;
       })
@@ -281,26 +318,28 @@ function createTablesEditor(mountEl, hooks = {}) {
       return;
     }
 
-    // 保存状态
+    // 保存状态：无改动时保持轻量静谧态，有改动时切换为 DSH 主按钮强调
     dom.btnSave.disabled = tab.saving || !tab.dirty;
-    dom.btnSave.textContent = tab.saving ? '保存中...' : '保存';
+    dom.btnSave.classList.toggle('is-dirty', Boolean(tab.dirty && !tab.saving));
+    dom.saveLabel.textContent = tab.saving ? '保存中...' : '保存';
     dom.saveStatus.classList.toggle('is-dirty', tab.dirty);
     if (tab.saving) {
-      dom.saveStatus.textContent = '正在写入磁盘...';
+      dom.saveStatus.textContent = '正在写入...';
     } else if (tab.dirty) {
-      dom.saveStatus.textContent = '未保存修改（Ctrl+S）';
+      dom.saveStatus.textContent = '未保存 · Ctrl+S';
     } else if (tab.lastSavedAt) {
-      dom.saveStatus.textContent = `已保存 · ${new Date(tab.lastSavedAt).toLocaleTimeString('zh-CN', { hour12: false })}`;
+      dom.saveStatus.textContent = `已保存 ${new Date(tab.lastSavedAt).toLocaleTimeString('zh-CN', { hour12: false, hour: '2-digit', minute: '2-digit' })}`;
     } else {
       dom.saveStatus.textContent = '已同步';
     }
 
-    // 「只看自己」按钮与负责人列下拉
+    // 「只看自己」开关与负责人列下拉
     const userName = settings.simpleMode?.userName?.trim() || '';
-    dom.btnOnlyMine.classList.toggle('xte-btn-accent', tab.onlyMineEnabled);
-    dom.btnOnlyMine.textContent = tab.onlyMineEnabled ? '只看自己 · 已开启' : '只看自己';
+    dom.btnOnlyMine.classList.toggle('is-active', tab.onlyMineEnabled);
+    dom.onlyMineLabel.textContent = '只看自己';
 
-    dom.btnUserChip.textContent = userName ? `使用者：${userName}` : '未配置使用者（点击设置）';
+    dom.userLabel.textContent = userName || '设置使用者';
+    dom.btnUserChip.classList.toggle('is-unset', !userName);
 
     const info = tab.sheetInfo;
     const cols = info?.columns || [];
@@ -312,7 +351,7 @@ function createTablesEditor(mountEl, hooks = {}) {
       const optionsHtml = [
         `<option value="-1" ${selectedCol < 0 ? 'selected' : ''}>选择负责人列...</option>`,
         ...cols.map((c) => {
-          const rec = c.colIndex === info.recommendedCol ? '（自动识别）' : '';
+          const rec = c.colIndex === info.recommendedCol ? '（自动）' : '';
           return `<option value="${c.colIndex}" ${c.colIndex === selectedCol ? 'selected' : ''}>${escapeHtml(c.label)}${rec}</option>`;
         }),
       ].join('');
@@ -332,7 +371,7 @@ function createTablesEditor(mountEl, hooks = {}) {
         dom.matchChip.textContent = tab.onlyMineMatch.note;
       } else {
         dom.matchChip.classList.add('is-hit');
-        dom.matchChip.textContent = `匹配 ${tab.onlyMineMatch.matchedRows} / ${tab.onlyMineMatch.totalDataRows} 行`;
+        dom.matchChip.textContent = `${tab.onlyMineMatch.matchedRows} / ${tab.onlyMineMatch.totalDataRows} 行`;
       }
     } else {
       dom.matchChip.classList.add('xte-hidden');
@@ -380,25 +419,36 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   function renderRecentItemsMarkup(items, compact = false) {
     if (!items || items.length === 0) {
-      return '<div class="xte-recent-empty">暂无最近打开的表格记录。可在右侧「策划表格」面板双击任意表，或点击上方「+ 打开表格」。</div>';
+      if (compact) {
+        return '<div class="xte-recent-empty-compact">暂无最近打开记录</div>';
+      }
+      return `
+        <div class="xte-empty-placeholder">
+          <div class="xte-empty-placeholder-icon">${SVG_TABLE_EMPTY}</div>
+          <div class="xte-empty-placeholder-title">暂无最近打开的表格</div>
+          <div class="xte-empty-placeholder-sub">点击右上角「打开表格」，或在对话页右侧「策划表格」双击任意文件</div>
+        </div>
+      `;
     }
     return items
       .map((item) => {
-        const isCsv = item.ext === 'CSV' || item.ext === 'TSV';
+        const parentHint = formatParentFolder(item.filePath);
+        const metaParts = [];
+        if (item.projectName) metaParts.push(item.projectName);
+        if (parentHint && !compact) metaParts.push(parentHint);
+        const subText = item.exists
+          ? metaParts.join(' · ')
+          : '文件已移动或不存在';
         return `
-          <div class="xte-recent-row ${item.exists ? '' : 'is-missing'}" data-recent-open="${escapeHtml(item.filePath)}">
+          <div class="xte-recent-row ${compact ? 'is-compact' : ''} ${item.exists ? '' : 'is-missing'}" data-recent-open="${escapeHtml(item.filePath)}" title="${escapeHtml(item.filePath)}">
+            ${SVG_EXCEL_FILE(compact ? 16 : 18)}
             <div class="xte-recent-main">
-              <div class="xte-recent-top">
-                <span class="xte-tab-ext ${isCsv ? 'is-csv' : ''}">${escapeHtml(item.ext)}</span>
-                <span class="xte-recent-name">${escapeHtml(item.fileName)}</span>
-                ${item.projectName ? `<span class="xte-recent-project">${escapeHtml(item.projectName)}</span>` : ''}
-                ${item.exists ? '' : '<span class="xte-recent-missing-tag">路径已失效</span>'}
-              </div>
-              ${compact ? '' : `<div class="xte-recent-path" title="${escapeHtml(item.filePath)}">${escapeHtml(item.filePath)}</div>`}
+              <div class="xte-recent-name">${escapeHtml(item.fileName)}</div>
+              ${subText ? `<div class="xte-recent-sub ${item.exists ? '' : 'is-error'}">${escapeHtml(subText)}</div>` : ''}
             </div>
             <div class="xte-recent-right">
               <span class="xte-recent-time">${escapeHtml(formatRelativeTime(item.lastOpenedAt))}</span>
-              <button type="button" class="xte-recent-remove" data-recent-remove="${escapeHtml(item.filePath)}" title="从最近打开移除">×</button>
+              <button type="button" class="xte-recent-remove" data-recent-remove="${escapeHtml(item.filePath)}" title="从最近打开移除">${SVG_CLOSE}</button>
             </div>
           </div>
         `;
@@ -410,37 +460,38 @@ function createTablesEditor(mountEl, hooks = {}) {
     const hasInvalid = recentItems.some((i) => !i.exists);
     dom.emptyView.innerHTML = `
       <div class="xte-empty-container">
-        <div class="xte-hero-card">
-          <div>
-            <div class="xte-hero-title">策划表格工作台</div>
-            <div class="xte-hero-desc">
-              基于 Univer 官方开源引擎构建，支持 <code>.xlsx / .xlsm / .csv / .tsv</code> 编辑保存、磁盘变更感知与「只看自己」视图筛选。<br />
-              可从对话页右侧「策划表格」目录树双击任意表格直接打开，或从下方快速继续编辑。
-            </div>
+        <div class="xte-page-header">
+          <div class="xte-page-title-group">
+            <h1 class="xte-page-title">表格工作台</h1>
+            <span
+              class="xte-info-badge"
+              title="基于 Univer 官方开源引擎 · 支持 .xlsx / .xlsm / .csv / .tsv 编辑保存、磁盘变更同步与「只看自己」视图筛选"
+              aria-label="表格工作台说明"
+            >${SVG_INFO}</span>
           </div>
-          <div class="xte-hero-actions">
-            <button type="button" class="xte-btn xte-btn-primary" data-empty-action="open-local">打开本地表格</button>
-          </div>
+          <button type="button" class="xte-btn xte-btn-primary xte-open-primary" data-empty-action="open-local">
+            ${SVG_PLUS}<span>打开表格</span>
+          </button>
         </div>
 
-        <div class="xte-recent-card">
-          <div class="xte-recent-card-header">
-            <span class="xte-recent-card-title">最近打开（${recentItems.length}）</span>
-            <div>
-              ${hasInvalid ? '<button type="button" class="xte-btn xte-btn-ghost" data-empty-action="prune-recent">清理失效路径</button>' : ''}
-            </div>
+        <div class="xte-section-bar">
+          <div class="xte-section-title-group">
+            <span class="xte-section-title">最近打开</span>
+            ${recentItems.length > 0 ? `<span class="xte-section-count">${recentItems.length}</span>` : ''}
           </div>
-          <div class="xte-recent-list">
-            ${renderRecentItemsMarkup(recentItems, false)}
-          </div>
+          ${hasInvalid ? '<button type="button" class="xte-text-action" data-empty-action="prune-recent">清理失效路径</button>' : ''}
+        </div>
+
+        <div class="xte-recent-list">
+          ${renderRecentItemsMarkup(recentItems, false)}
         </div>
       </div>
     `;
 
     dom.recentMenu.innerHTML = `
       <div class="xte-recent-menu-header">
-        <span>最近打开的表格</span>
-        ${hasInvalid ? '<button type="button" class="xte-btn xte-btn-ghost" style="height:22px;padding:0 6px;font-size:11px" data-empty-action="prune-recent">清理失效</button>' : ''}
+        <span>最近打开</span>
+        ${hasInvalid ? '<button type="button" class="xte-text-action" data-empty-action="prune-recent">清理失效</button>' : ''}
       </div>
       <div class="xte-recent-menu-list">
         ${renderRecentItemsMarkup(recentItems, true)}
