@@ -386,6 +386,11 @@
           invokeDshTablesBridge(`(() => {
             const kb = window.__XIAHUA_SKILLS_BRIDGE__;
             if (!kb) return { ok: false, reason: 'waiting-skills-bridge' };
+            const previewBtn = Array.from(document.querySelectorAll('button')).find((b) => (b.textContent || '').trim() === '继续' && b.closest('[role="dialog"], [class*="modal"], [class*="Modal"]'));
+            if (previewBtn) {
+              previewBtn.click();
+              return { ok: false, reason: 'dismissing-preview-notice' };
+            }
             if (!document.querySelector('.xhk-page')) {
               kb.openPanel();
               return { ok: false, reason: 'opening-skills-panel' };

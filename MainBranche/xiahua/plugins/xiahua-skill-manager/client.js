@@ -2,8 +2,10 @@
 /**
  * 虾滑 V2 原生技能管理插件 — DeepSeek Harness 客户端模块（./client）。
  *
- * 原生挂入 DeepSeek Harness 左侧边栏（sidebar.panellist，位于「插件」与「自动化任务」之间）
- * 与主区域面板（main），样式完全沿用 DSH 原生 --dsw-* Design Tokens，自动适配浅色/深色主题。
+ * 1:1 对齐 DeepSeek Harness 原生「自动化任务 / 插件」设计规范：
+ * - 左侧边栏入口直接复用 DSH 原生图标雪碧图 `#dsw-icon-skill-outline-regular`（1px regular 描边，与「插件 / 自动化任务 / 更多」视觉比重完全一致）；
+ * - 主面板采用 960px 居中单列布局、20px 标题 + 分裂式主按钮（`+ 新建 | ▾`）、无边框状态筛选页签、通栏搜索框与极简无框列表行；
+ * - 低频操作（「导入 .zip」「打开目录」「刷新」）收纳至分裂菜单，「仅 / 手动」触发开关与源码编辑收纳至详情抽屉。
  */
 window.__ModuleLoader__.load({
   id: 'xiahua-skill-manager',
@@ -22,67 +24,68 @@ window.__ModuleLoader__.load({
 
     const inject = ['slots', 'layout']
 
-    // ─── Icons ───────────────────────────────────────────────────────────────
+    // ─── DSH Native Sprite Icons (1px regular non-scaling stroke) ────────────
 
-    /** 左侧边栏入口图标：直接返回 svg，不额外包 span，保持与原生行基线一致 */
-    function SkillPanelIcon({ size = 16 }) {
+    function DshSpriteIcon({ symbolId, size = 16, className }) {
       return h(
         'svg',
         {
           width: size,
           height: size,
-          viewBox: '0 0 16 16',
-          fill: 'none',
-          stroke: 'currentColor',
-          strokeWidth: 1.4,
-          strokeLinecap: 'round',
-          strokeLinejoin: 'round',
+          className,
+          'data-icon': symbolId,
           'aria-hidden': 'true',
         },
-        h('path', { d: 'M8 1.8 9.6 5.6 13.7 6.1 10.6 8.8 11.5 12.9 8 10.8 4.5 12.9 5.4 8.8 2.3 6.1 6.4 5.6 8 1.8Z' }),
+        h('use', { href: `#${symbolId}` }),
       )
+    }
+
+    /** 左侧边栏入口图标：直接复用 DSH 原生 skill-outline-regular，与「插件 / 自动化任务 / 更多」线宽与视觉比重完全一致 */
+    function SkillPanelIcon({ size = 16 }) {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-skill-outline-regular', size })
     }
 
     function SearchIcon() {
-      return h(
-        'svg',
-        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round' },
-        h('circle', { cx: 7.2, cy: 7.2, r: 4.5 }),
-        h('path', { d: 'm10.7 10.7 3 3' }),
-      )
-    }
-
-    function UploadIcon() {
-      return h(
-        'svg',
-        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-        h('path', { d: 'M8 10.5V2.8M5.2 5.4 8 2.6l2.8 2.8' }),
-        h('path', { d: 'M2.6 10.4v2.1a1.1 1.1 0 0 0 1.1 1.1h8.6a1.1 1.1 0 0 0 1.1-1.1v-2.1' }),
-      )
-    }
-
-    function FolderIcon() {
-      return h(
-        'svg',
-        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-        h('path', { d: 'M2 4.3A1.4 1.4 0 0 1 3.4 2.9h3l1.2 1.4h5a1.4 1.4 0 0 1 1.4 1.4v6a1.4 1.4 0 0 1-1.4 1.4H3.4A1.4 1.4 0 0 1 2 11.7V4.3Z' }),
-      )
-    }
-
-    function RefreshIcon() {
-      return h(
-        'svg',
-        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.4, strokeLinecap: 'round', strokeLinejoin: 'round' },
-        h('path', { d: 'M13.2 8A5.2 5.2 0 1 1 11.7 4.3' }),
-        h('path', { d: 'M12.2 2.2v2.4H9.8' }),
-      )
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-search-outline-regular', size: 14 })
     }
 
     function PlusIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-plus-outline-regular', size: 14 })
+    }
+
+    function ChevronDownIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-chevron-down-outline-regular', size: 14 })
+    }
+
+    function UploadIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-upload-outline-regular', size: 14 })
+    }
+
+    function FolderIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-folder-open-outline-regular', size: 14 })
+    }
+
+    function RefreshIcon() {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-refresh-outline-regular', size: 14 })
+    }
+
+    function CloseIcon({ size = 14 }) {
+      return h(DshSpriteIcon, { symbolId: 'dsw-icon-close-outline-regular', size })
+    }
+
+    function Switch({ checked, onChange, disabled, ariaLabel }) {
       return h(
-        'svg',
-        { width: 14, height: 14, viewBox: '0 0 16 16', fill: 'none', stroke: 'currentColor', strokeWidth: 1.6, strokeLinecap: 'round' },
-        h('path', { d: 'M8 3.2v9.6M3.2 8h9.6' }),
+        'button',
+        {
+          type: 'button',
+          role: 'switch',
+          'aria-checked': Boolean(checked),
+          'aria-label': ariaLabel,
+          className: `xhk-switch ${checked ? 'is-on' : ''}`,
+          disabled: Boolean(disabled),
+          onClick: () => { if (!disabled) onChange(!checked) },
+        },
+        h('span', { className: 'xhk-switch-thumb' }),
       )
     }
 
@@ -202,24 +205,16 @@ window.__ModuleLoader__.load({
       return snap
     }
 
-    // ─── Status Helpers ──────────────────────────────────────────────────────
-
-    function statusMeta(skill) {
-      if (skill.status === 'invalid') return { label: '校验失败', cls: 'is-err' }
-      if (skill.status === 'disabled') return { label: '已停用', cls: 'is-off' }
-      if (skill.status === 'warning') return { label: '有告警', cls: 'is-warn' }
-      return { label: '已启用', cls: 'is-ok' }
-    }
-
     // ─── Detail / Editor Drawer ──────────────────────────────────────────────
 
-    function SkillDetailDrawer({ skillId, store, onClose, onFeedback }) {
+    function SkillDetailDrawer({ skillId, store, onClose, onFeedback, onToggleEnabled, onToggleManualOnly }) {
       const [loading, setLoading] = useState(true)
       const [error, setError] = useState('')
       const [skill, setSkill] = useState(null)
       const [content, setContent] = useState('')
       const [originalContent, setOriginalContent] = useState('')
       const [saving, setSaving] = useState(false)
+      const [toggling, setToggling] = useState(false)
       const [confirmDelete, setConfirmDelete] = useState(false)
       const [deleting, setDeleting] = useState(false)
 
@@ -261,7 +256,7 @@ window.__ModuleLoader__.load({
         try {
           await store.mutate('save', { id: skill.id, content })
           setOriginalContent(content)
-          onFeedback('ok', `已保存「${skill.name}」，模型与 / 补全已实时生效`)
+          onFeedback('ok', `已保存「${skill.name}」并即时生效`)
           await fetchDetail()
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err))
@@ -276,7 +271,7 @@ window.__ModuleLoader__.load({
         setError('')
         try {
           await store.mutate('delete', { id: skill.id })
-          onFeedback('ok', `已删除自定义技能「${skill.name}」`)
+          onFeedback('ok', `已删除技能「${skill.name}」`)
           onClose()
         } catch (err) {
           setError(err instanceof Error ? err.message : String(err))
@@ -297,7 +292,27 @@ window.__ModuleLoader__.load({
         }
       }
 
-      const meta = skill ? statusMeta(skill) : null
+      const handleSwitchEnabled = async (next) => {
+        if (!skill || !skill.valid) return
+        setToggling(true)
+        try {
+          await onToggleEnabled(skill, next)
+          setSkill((prev) => (prev ? { ...prev, enabled: next, status: next ? (prev.warnings?.length ? 'warning' : 'enabled') : 'disabled' } : prev))
+        } finally {
+          setToggling(false)
+        }
+      }
+
+      const handleSwitchManual = async (manualOnly) => {
+        if (!skill || !skill.valid) return
+        setToggling(true)
+        try {
+          await onToggleManualOnly(skill, manualOnly)
+          setSkill((prev) => (prev ? { ...prev, modelInvocable: !manualOnly } : prev))
+        } finally {
+          setToggling(false)
+        }
+      }
 
       return h(
         'div',
@@ -316,36 +331,74 @@ window.__ModuleLoader__.load({
                 { className: 'xhk-drawer-title-row' },
                 h('h3', { className: 'xhk-drawer-title' }, skill ? skill.name : '技能详情'),
                 skill
-                  ? h('span', { className: `xhk-origin-tag ${skill.origin === 'builtin' ? 'is-builtin' : 'is-user'}` }, skill.origin === 'builtin' ? '内置 · 只读' : '自定义')
+                  ? h('span', { className: 'xhk-tag-muted' }, skill.origin === 'builtin' ? '内置 · 只读' : '自定义')
                   : null,
-                meta ? h('span', { className: `xhk-status-badge ${meta.cls}` }, meta.label) : null,
               ),
               skill
-                ? h('div', { className: 'xhk-drawer-sub' }, `聊天框输入 /${skill.name} 可手动调用 · 路径：${skill.dirPath}`)
+                ? h('div', { className: 'xhk-drawer-sub', title: skill.dirPath }, `/${skill.name} · ${skill.dirPath}`)
                 : null,
             ),
             h(
               'div',
               { className: 'xhk-drawer-head-actions' },
               skill
-                ? h('button', { type: 'button', className: 'xhk-btn xhk-btn-sm', onClick: handleOpenSkillDir }, h(FolderIcon), '打开文件夹')
+                ? h('button', { type: 'button', className: 'xhk-btn xhk-btn-sm', onClick: handleOpenSkillDir }, h(FolderIcon), '目录')
                 : null,
-              h('button', { type: 'button', className: 'xhk-icon-close', onClick: onClose, title: '关闭' }, '×'),
+              h('button', { type: 'button', className: 'xhk-icon-btn', onClick: onClose, title: '关闭' }, h(CloseIcon)),
             ),
           ),
 
           loading
-            ? h('div', { className: 'xhk-drawer-loading' }, '正在读取 SKILL.md 与校验信息...')
+            ? h('div', { className: 'xhk-drawer-loading' }, '正在加载 SKILL.md...')
             : h(
               'div',
               { className: 'xhk-drawer-body' },
-              error ? h('div', { className: 'xhk-banner is-err' }, error) : null,
+              error ? h('div', { className: 'xhk-notice is-err' }, error) : null,
+
+              skill
+                ? h(
+                  'div',
+                  { className: 'xhk-drawer-controls' },
+                  h(
+                    'div',
+                    { className: 'xhk-control-row' },
+                    h(
+                      'div',
+                      { className: 'xhk-control-text' },
+                      h('span', { className: 'xhk-control-label' }, '启用该技能'),
+                      h('span', { className: 'xhk-control-desc' }, '开启后立即同步至模型目录与聊天框 / 补全'),
+                    ),
+                    h(Switch, {
+                      checked: skill.enabled && skill.valid,
+                      disabled: toggling || !skill.valid,
+                      ariaLabel: `启用 ${skill.name}`,
+                      onChange: handleSwitchEnabled,
+                    }),
+                  ),
+                  h(
+                    'div',
+                    { className: 'xhk-control-row' },
+                    h(
+                      'div',
+                      { className: 'xhk-control-text' },
+                      h('span', { className: 'xhk-control-label' }, '仅 / 手动触发'),
+                      h('span', { className: 'xhk-control-desc' }, '开启后仅在输入 / 技能名时调用，关闭 AI 自动路由'),
+                    ),
+                    h(Switch, {
+                      checked: !skill.modelInvocable,
+                      disabled: toggling || !skill.valid,
+                      ariaLabel: `${skill.name} 仅手动触发`,
+                      onChange: handleSwitchManual,
+                    }),
+                  ),
+                )
+                : null,
 
               skill && skill.issues && skill.issues.length > 0
                 ? h(
                   'div',
                   { className: 'xhk-diag-box is-err' },
-                  h('div', { className: 'xhk-diag-title' }, '校验未通过（当前不会上报给模型与 / 补全）'),
+                  h('div', { className: 'xhk-diag-title' }, '校验未通过（暂不上报给模型）'),
                   h('ul', { className: 'xhk-diag-list' }, skill.issues.map((msg, i) => h('li', { key: i }, msg))),
                 )
                 : null,
@@ -359,22 +412,18 @@ window.__ModuleLoader__.load({
                 )
                 : null,
 
-              skill && skill.files && skill.files.length > 0
+              skill && skill.files && skill.files.length > 1
                 ? h(
                   'div',
                   { className: 'xhk-files-strip' },
-                  h('span', { className: 'xhk-files-label' }, `包内文件 (${skill.files.length})：`),
+                  h('span', { className: 'xhk-files-label' }, `附带文件 (${skill.files.length})`),
                   h(
                     'div',
                     { className: 'xhk-files-tags' },
-                    skill.files.slice(0, 24).map((f) => h('span', { key: f, className: 'xhk-file-chip' }, f)),
-                    skill.files.length > 24 ? h('span', { className: 'xhk-file-chip' }, `+${skill.files.length - 24}`) : null,
+                    skill.files.slice(0, 20).map((f) => h('span', { key: f, className: 'xhk-file-chip' }, f)),
+                    skill.files.length > 20 ? h('span', { className: 'xhk-file-chip' }, `+${skill.files.length - 20}`) : null,
                   ),
                 )
-                : null,
-
-              skill && skill.readonly
-                ? h('div', { className: 'xhk-readonly-tip' }, '内置技能存放在仓库只读目录，不支持直接修改或删除；你可以一键启停，或新建同名自定义技能进行覆盖定制。')
                 : null,
 
               h(
@@ -383,10 +432,14 @@ window.__ModuleLoader__.load({
                 h(
                   'div',
                   { className: 'xhk-editor-label-row' },
-                  h('span', { className: 'xhk-editor-label' }, 'SKILL.md 内容'),
-                  skill && !skill.readonly
-                    ? h('span', { className: 'xhk-editor-hint' }, isDirty ? '有未保存的修改' : '支持直接编辑 YAML frontmatter 与指令正文')
-                    : null,
+                  h('span', { className: 'xhk-editor-label' }, 'SKILL.md'),
+                  h(
+                    'span',
+                    { className: 'xhk-editor-hint' },
+                    skill?.readonly
+                      ? '内置只读，可新建同名自定义技能覆盖'
+                      : (isDirty ? '有未保存的修改' : '支持直接编辑'),
+                  ),
                 ),
                 h('textarea', {
                   className: `xhk-editor-textarea ${skill?.readonly ? 'is-readonly' : ''}`,
@@ -411,20 +464,20 @@ window.__ModuleLoader__.load({
                       ? h(
                         'div',
                         { className: 'xhk-confirm-inline' },
-                        h('span', { className: 'xhk-confirm-text' }, `确认彻底删除「${skill.name}」？`),
+                        h('span', { className: 'xhk-confirm-text' }, '确认删除此技能？'),
                         h('button', { type: 'button', className: 'xhk-btn xhk-btn-sm', onClick: () => setConfirmDelete(false) }, '取消'),
                         h('button', {
                           type: 'button',
                           className: 'xhk-btn xhk-btn-sm xhk-btn-danger-solid',
                           disabled: deleting,
                           onClick: handleDelete,
-                        }, deleting ? '删除中...' : '确认删除'),
+                        }, deleting ? '删除中…' : '确认删除'),
                       )
                       : h('button', {
                         type: 'button',
                         className: 'xhk-btn xhk-btn-danger',
                         onClick: () => setConfirmDelete(true),
-                      }, '删除技能')
+                      }, '删除')
                   )
                   : null,
               ),
@@ -438,7 +491,7 @@ window.__ModuleLoader__.load({
                     className: 'xhk-btn xhk-btn-primary',
                     disabled: saving || !isDirty,
                     onClick: handleSave,
-                  }, saving ? '保存中...' : '保存并实时生效')
+                  }, saving ? '保存中…' : '保存')
                   : null,
               ),
             )
@@ -474,7 +527,7 @@ window.__ModuleLoader__.load({
           return
         }
         if (!cleanDesc) {
-          setError('请填写简短清晰的技能描述（供 AI 识别触发场景与 / 菜单提示）')
+          setError('请填写简短的技能简介')
           return
         }
         setSubmitting(true)
@@ -482,7 +535,7 @@ window.__ModuleLoader__.load({
         try {
           let customContent = ''
           if (bodyText.trim()) {
-            const fm = [
+            customContent = [
               '---',
               `name: ${cleanName}`,
               `description: ${cleanDesc}`,
@@ -492,7 +545,6 @@ window.__ModuleLoader__.load({
               bodyText.trim(),
               '',
             ].join('\n')
-            customContent = fm
           }
           const res = await store.mutate('create', {
             name: cleanName,
@@ -517,22 +569,22 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'xhk-drawer-head' },
-            h('h3', { className: 'xhk-drawer-title' }, '新建自定义技能'),
-            h('button', { type: 'button', className: 'xhk-icon-close', onClick: onClose }, '×'),
+            h('h3', { className: 'xhk-drawer-title' }, '新建技能'),
+            h('button', { type: 'button', className: 'xhk-icon-btn', onClick: onClose, title: '关闭' }, h(CloseIcon)),
           ),
           h(
             'div',
             { className: 'xhk-modal-body' },
-            error ? h('div', { className: 'xhk-banner is-err' }, error) : null,
+            error ? h('div', { className: 'xhk-notice is-err' }, error) : null,
 
             h(
               'div',
               { className: 'xhk-field' },
-              h('label', { className: 'xhk-field-label' }, '技能标识（name，用于 / 调用）'),
+              h('label', { className: 'xhk-field-label' }, '技能标识（name）'),
               h('input', {
                 type: 'text',
                 className: 'xhk-input',
-                placeholder: '例如：item-balance-audit（小写字母、数字、连字符）',
+                placeholder: '如 item-balance-audit（小写字母、数字、连字符）',
                 value: skillName,
                 autoFocus: true,
                 onChange: (e) => setSkillName(e.target.value),
@@ -542,31 +594,31 @@ window.__ModuleLoader__.load({
             h(
               'div',
               { className: 'xhk-field' },
-              h('label', { className: 'xhk-field-label' }, '技能简介（description）'),
+              h('label', { className: 'xhk-field-label' }, '简介（description）'),
               h('input', {
                 type: 'text',
                 className: 'xhk-input',
-                placeholder: '例如：检查道具配置表价格、叠加上限与品质字段一致性',
+                placeholder: '说明适用场景与用途',
                 value: description,
                 onChange: (e) => setDescription(e.target.value),
               }),
             ),
 
             h(
-              'label',
-              { className: 'xhk-checkbox-row' },
-              h('input', {
-                type: 'checkbox',
+              'div',
+              { className: 'xhk-control-row xhk-modal-switch-row' },
+              h('span', { className: 'xhk-control-label' }, '仅通过 / 手动触发（关闭 AI 自动调用）'),
+              h(Switch, {
                 checked: manualOnly,
-                onChange: (e) => setManualOnly(e.target.checked),
+                ariaLabel: '仅通过斜杠手动触发',
+                onChange: setManualOnly,
               }),
-              h('span', null, '仅允许通过聊天框 / 手动触发（关闭 AI 自动路由调用）'),
             ),
 
             h(
               'div',
               { className: 'xhk-field' },
-              h('label', { className: 'xhk-field-label' }, '技能指令正文（可选，留空自动生成模板）'),
+              h('label', { className: 'xhk-field-label' }, '指令正文（可选，留空自动生成模板）'),
               h('textarea', {
                 className: 'xhk-modal-textarea',
                 placeholder: '写明执行步骤、校验标准与输出格式（Markdown）...',
@@ -578,7 +630,7 @@ window.__ModuleLoader__.load({
           h(
             'div',
             { className: 'xhk-drawer-footer' },
-            h('span', { className: 'xhk-footer-note' }, '将保存在本地用户技能目录，创建后立即可用'),
+            h('span', { className: 'xhk-footer-note' }, '创建后立即生效，无需重启'),
             h(
               'div',
               { className: 'xhk-drawer-footer-right' },
@@ -587,14 +639,14 @@ window.__ModuleLoader__.load({
                 type: 'submit',
                 className: 'xhk-btn xhk-btn-primary',
                 disabled: submitting,
-              }, submitting ? '创建中...' : '创建并启用'),
+              }, submitting ? '创建中…' : '创建'),
             ),
           ),
         ),
       )
     }
 
-    // ─── Main Panel Page ─────────────────────────────────────────────────────
+    // ─── Main Panel Page (1:1 aligned with DSH TaskManagerPage) ──────────────
 
     function createSkillManagerPage(store) {
       return function SkillManagerPage() {
@@ -603,15 +655,41 @@ window.__ModuleLoader__.load({
         const [filter, setFilter] = useState('all') // 'all' | 'enabled' | 'disabled' | 'warning'
         const [selectedId, setSelectedId] = useState('')
         const [createOpen, setCreateOpen] = useState(false)
+        const [menuOpen, setMenuOpen] = useState(false)
         const [busyId, setBusyId] = useState('')
         const [importing, setImporting] = useState(false)
-        const [pendingOverwrite, setPendingOverwrite] = useState(null) // { fileName, dataBase64, skillName }
+        const [pendingOverwrite, setPendingOverwrite] = useState(null)
         const [feedback, setFeedback] = useState({ kind: '', text: '' })
         const fileInputRef = useRef(null)
+        const menuWrapRef = useRef(null)
 
         const showFeedback = useCallback((kind, text) => {
           setFeedback({ kind, text })
         }, [])
+
+        useEffect(() => {
+          if (!feedback.text) return undefined
+          const t = setTimeout(() => setFeedback({ kind: '', text: '' }), 3800)
+          return () => clearTimeout(t)
+        }, [feedback.text])
+
+        useEffect(() => {
+          if (!menuOpen) return undefined
+          const onDocClick = (e) => {
+            if (menuWrapRef.current && !menuWrapRef.current.contains(e.target)) {
+              setMenuOpen(false)
+            }
+          }
+          const onKey = (e) => {
+            if (e.key === 'Escape') setMenuOpen(false)
+          }
+          document.addEventListener('mousedown', onDocClick)
+          window.addEventListener('keydown', onKey)
+          return () => {
+            document.removeEventListener('mousedown', onDocClick)
+            window.removeEventListener('keydown', onKey)
+          }
+        }, [menuOpen])
 
         const filteredSkills = useMemo(() => {
           const q = query.trim().toLowerCase()
@@ -633,12 +711,7 @@ window.__ModuleLoader__.load({
           setBusyId(skill.id)
           try {
             await store.mutate('toggle', { id: skill.id, enabled: nextEnabled })
-            showFeedback(
-              'ok',
-              nextEnabled
-                ? `已启用「${skill.name}」，聊天框 / 补全与模型目录已即时更新`
-                : `已停用「${skill.name}」，已从 / 补全与模型目录移除`,
-            )
+            showFeedback('ok', nextEnabled ? `已启用「${skill.name}」` : `已停用「${skill.name}」`)
           } catch (err) {
             showFeedback('err', err instanceof Error ? err.message : String(err))
           } finally {
@@ -650,12 +723,7 @@ window.__ModuleLoader__.load({
           setBusyId(skill.id)
           try {
             await store.mutate('invocation', { id: skill.id, modelInvocable: !manualOnly })
-            showFeedback(
-              'ok',
-              manualOnly
-                ? `「${skill.name}」已切换为仅 / 手动触发`
-                : `「${skill.name}」已允许 AI 自动触发与 / 手动触发`,
-            )
+            showFeedback('ok', manualOnly ? `「${skill.name}」已设为仅 / 手动触发` : `「${skill.name}」已允许自动触发`)
           } catch (err) {
             showFeedback('err', err instanceof Error ? err.message : String(err))
           } finally {
@@ -664,15 +732,17 @@ window.__ModuleLoader__.load({
         }
 
         const handleRefresh = async () => {
+          setMenuOpen(false)
           try {
             await store.mutate('refresh', {})
-            showFeedback('ok', '已重新扫描技能目录并刷新模型技能缓存')
+            showFeedback('ok', '已刷新技能目录')
           } catch (err) {
             showFeedback('err', err instanceof Error ? err.message : String(err))
           }
         }
 
         const handleOpenDir = async (scope = 'user') => {
+          setMenuOpen(false)
           try {
             await apiRequest('open-dir', {
               method: 'POST',
@@ -689,9 +759,9 @@ window.__ModuleLoader__.load({
             const res = await store.mutate('import-zip', { fileName, dataBase64, overwrite })
             setPendingOverwrite(null)
             const warnNote = res.warnings && res.warnings.length > 0
-              ? `（含 ${res.warnings.length} 条依赖告警，可点卡片查看）`
+              ? `（含 ${res.warnings.length} 条告警）`
               : ''
-            showFeedback('ok', `已成功导入技能「${res.importedName}」并立即启用${warnNote}`)
+            showFeedback('ok', `已导入「${res.importedName}」并启用${warnNote}`)
           } catch (err) {
             if (err && err.code === 'ALREADY_EXISTS' && !overwrite) {
               setPendingOverwrite({ fileName, dataBase64, skillName: err.skillName || fileName })
@@ -721,41 +791,31 @@ window.__ModuleLoader__.load({
         }
 
         const summary = snap.summary || { total: 0, enabled: 0, disabled: 0, warning: 0 }
+        const tabs = [
+          { id: 'all', label: '全部' },
+          { id: 'enabled', label: '已启用' },
+          { id: 'disabled', label: '已停用' },
+          { id: 'warning', label: summary.warning > 0 ? `有告警 (${summary.warning})` : '有告警' },
+        ]
 
         return h(
           'div',
-          { className: 'xhk-page' },
+          { className: 'xhk-page', 'data-testid': 'xiahua-skills-page' },
           h(
             'div',
             { className: 'xhk-scroll' },
             h(
               'div',
-              { className: 'xhk-container' },
+              { className: 'xhk-content' },
 
-              // ── 顶部标题与操作栏 ──
+              // ── 1. 顶部标题与分裂式主操作按钮（完全对齐「自动化任务」） ──
               h(
                 'header',
-                { className: 'xhk-head' },
+                { className: 'xhk-heading' },
+                h('h1', null, '技能'),
                 h(
                   'div',
-                  { className: 'xhk-head-text' },
-                  h(
-                    'div',
-                    { className: 'xhk-title-row' },
-                    h('h1', { className: 'xhk-title' }, '技能'),
-                    snap.nativeSkills && snap.nativeSkills.length > 0
-                      ? h(
-                        'span',
-                        { className: 'xhk-native-pill', title: '由 DeepSeek Harness 系统原生提供，不受本页目录增删影响' },
-                        `系统原生可用：${snap.nativeSkills.map((s) => s.name).join(' · ')}`,
-                      )
-                      : null,
-                  ),
-                  h('p', { className: 'xhk-subtitle' }, '管理虾滑内置技能与本地自定义技能；开关启停、导入或编辑后无需重启，立即同步至模型与聊天框 / 补全。'),
-                ),
-                h(
-                  'div',
-                  { className: 'xhk-head-actions' },
+                  { className: 'xhk-actions', ref: menuWrapRef },
                   h('input', {
                     ref: fileInputRef,
                     type: 'file',
@@ -763,87 +823,107 @@ window.__ModuleLoader__.load({
                     style: { display: 'none' },
                     onChange: handleFilePicked,
                   }),
-                  h('button', {
-                    type: 'button',
-                    className: 'xhk-btn',
-                    disabled: importing,
-                    onClick: () => fileInputRef.current?.click(),
-                  }, h(UploadIcon), importing ? '导入中...' : '导入 .zip'),
-                  h('button', {
-                    type: 'button',
-                    className: 'xhk-btn xhk-btn-primary',
-                    onClick: () => setCreateOpen(true),
-                  }, h(PlusIcon), '新建技能'),
-                  h('button', {
-                    type: 'button',
-                    className: 'xhk-btn',
-                    title: snap.userSkillsDir || '打开本地用户技能目录',
-                    onClick: () => handleOpenDir('user'),
-                  }, h(FolderIcon), '打开目录'),
-                  h('button', {
-                    type: 'button',
-                    className: 'xhk-btn xhk-btn-icon',
-                    title: '重新扫描并刷新技能目录',
-                    onClick: handleRefresh,
-                  }, h(RefreshIcon)),
+                  h(
+                    'div',
+                    { className: 'xhk-split-group' },
+                    h('button', {
+                      type: 'button',
+                      className: 'xhk-btn xhk-btn-primary xhk-split-main',
+                      onClick: () => { setMenuOpen(false); setCreateOpen(true) },
+                    }, h(PlusIcon), '新建'),
+                    h('button', {
+                      type: 'button',
+                      className: 'xhk-btn xhk-btn-primary xhk-split-more',
+                      'aria-label': '更多技能操作',
+                      'aria-expanded': menuOpen,
+                      onClick: () => setMenuOpen((v) => !v),
+                    }, h(ChevronDownIcon)),
+                  ),
+                  menuOpen
+                    ? h(
+                      'div',
+                      { className: 'xhk-menu', role: 'menu' },
+                      h('button', {
+                        type: 'button',
+                        role: 'menuitem',
+                        className: 'xhk-menu-item',
+                        disabled: importing,
+                        onClick: () => { setMenuOpen(false); fileInputRef.current?.click() },
+                      }, h(UploadIcon), h('span', null, importing ? '正在导入…' : '导入 .zip 技能包')),
+                      h('button', {
+                        type: 'button',
+                        role: 'menuitem',
+                        className: 'xhk-menu-item',
+                        onClick: () => handleOpenDir('user'),
+                      }, h(FolderIcon), h('span', null, '打开用户技能目录')),
+                      h('button', {
+                        type: 'button',
+                        role: 'menuitem',
+                        className: 'xhk-menu-item',
+                        onClick: handleRefresh,
+                      }, h(RefreshIcon), h('span', null, '重新扫描目录')),
+                    )
+                    : null,
                 ),
               ),
 
-              // ── 搜索与状态筛选栏 ──
+              // ── 2. 无框筛选标签（对齐「自动化任务」的 已开启 / 已暂停 / 已结束 / 全部） ──
               h(
                 'div',
-                { className: 'xhk-toolbar' },
+                { className: 'xhk-filters', role: 'tablist' },
+                tabs.map((tab) =>
+                  h('button', {
+                    key: tab.id,
+                    type: 'button',
+                    role: 'tab',
+                    'aria-selected': filter === tab.id,
+                    className: `xhk-filter-tab ${filter === tab.id ? 'is-active' : ''}`,
+                    onClick: () => setFilter(tab.id),
+                  }, tab.label),
+                ),
+              ),
+
+              // ── 3. 通栏极简搜索框（对齐「自动化任务」的 搜索自动化任务） ──
+              h(
+                'div',
+                { className: 'xhk-search-row' },
                 h(
                   'div',
-                  { className: 'xhk-search-wrap' },
+                  { className: 'xhk-search-field' },
                   h(SearchIcon),
                   h('input', {
-                    type: 'text',
+                    type: 'search',
                     className: 'xhk-search-input',
-                    placeholder: '搜索技能名称、简介或标签...',
+                    placeholder: '搜索技能',
                     value: query,
                     onChange: (e) => setQuery(e.target.value),
                   }),
                   query
-                    ? h('button', { type: 'button', className: 'xhk-search-clear', onClick: () => setQuery('') }, '×')
-                    : null,
-                ),
-                h(
-                  'div',
-                  { className: 'xhk-filter-group', role: 'tablist' },
-                  [
-                    { id: 'all', label: `全部 (${summary.total})` },
-                    { id: 'enabled', label: `已启用 (${summary.enabled})` },
-                    { id: 'disabled', label: `已停用 (${summary.disabled})` },
-                    { id: 'warning', label: `有告警 (${summary.warning})` },
-                  ].map((tab) =>
-                    h('button', {
-                      key: tab.id,
+                    ? h('button', {
                       type: 'button',
-                      role: 'tab',
-                      'aria-selected': filter === tab.id,
-                      className: `xhk-filter-tab ${filter === tab.id ? 'is-active' : ''}`,
-                      onClick: () => setFilter(tab.id),
-                    }, tab.label),
-                  ),
+                      className: 'xhk-search-clear',
+                      'aria-label': '清空搜索',
+                      onClick: () => setQuery(''),
+                    }, h(CloseIcon, { size: 12 }))
+                    : null,
                 ),
               ),
 
-              // ── 提示条 / 覆盖确认条 ──
-              snap.error ? h('div', { className: 'xhk-banner is-err' }, `加载技能列表失败：${snap.error}`) : null,
+              // ── 4. 轻量通知条 / 覆盖确认条 ──
+              snap.error ? h('div', { className: 'xhk-notice is-err' }, `加载失败：${snap.error}`) : null,
               feedback.text
                 ? h(
                   'div',
-                  { className: `xhk-banner ${feedback.kind === 'err' ? 'is-err' : 'is-ok'}` },
+                  { className: `xhk-notice ${feedback.kind === 'err' ? 'is-err' : ''}` },
                   h('span', null, feedback.text),
-                  h('button', { type: 'button', className: 'xhk-banner-close', onClick: () => setFeedback({ kind: '', text: '' }) }, '×'),
+                  h('button', { type: 'button', className: 'xhk-notice-close', onClick: () => setFeedback({ kind: '', text: '' }) }, '×'),
                 )
                 : null,
 
               pendingOverwrite
                 ? h(
                   'div',
-                  { className: 'xhk-overwrite-bar' },
+                  { className: 'xhk-notice xhk-overwrite-bar' },
                   h('span', null, `已存在同名自定义技能「${pendingOverwrite.skillName}」，是否覆盖安装？`),
                   h(
                     'div',
@@ -854,130 +934,92 @@ window.__ModuleLoader__.load({
                       className: 'xhk-btn xhk-btn-sm xhk-btn-primary',
                       disabled: importing,
                       onClick: () => performZipImport(pendingOverwrite.fileName, pendingOverwrite.dataBase64, true),
-                    }, '确认覆盖'),
+                    }, '覆盖'),
                   ),
                 )
                 : null,
 
-              // ── 技能卡片列表 / 空态 ──
+              // ── 5. 极简无框技能列表（对齐「自动化任务」行样式） ──
               !snap.loaded && snap.loading
-                ? h('div', { className: 'xhk-empty-card' }, '正在扫描虾滑技能目录...')
+                ? h('div', { className: 'xhk-empty' }, '正在加载技能…')
                 : filteredSkills.length === 0
                   ? h(
                     'div',
-                    { className: 'xhk-empty-card' },
-                    h('div', { className: 'xhk-empty-title' }, snap.skills.length === 0 ? '尚未添加虾滑技能' : '没有符合条件的技能'),
+                    { className: 'xhk-empty' },
+                    h('p', { className: 'xhk-empty-title' }, snap.skills.length === 0 ? '暂无技能' : '没有匹配的技能'),
                     h(
                       'p',
                       { className: 'xhk-empty-desc' },
                       snap.skills.length === 0
-                        ? '你可以点击下方按钮直接新建一个自定义技能，或导入标准 SKILL.md 结构的 .zip 技能包；系统原生的 office 文档处理技能已自动就绪。'
-                        : '试试清空搜索关键词或切换上方的状态筛选条件。',
+                        ? '点击右上角「新建」或导入 .zip 技能包即可使用。'
+                        : '可尝试更换关键词或切换筛选条件。',
                     ),
-                    snap.skills.length === 0
-                      ? h(
-                        'div',
-                        { className: 'xhk-empty-actions' },
-                        h('button', { type: 'button', className: 'xhk-btn xhk-btn-primary', onClick: () => setCreateOpen(true) }, h(PlusIcon), '新建第一个技能'),
-                        h('button', { type: 'button', className: 'xhk-btn', onClick: () => fileInputRef.current?.click() }, h(UploadIcon), '导入 .zip 技能包'),
-                      )
-                      : null,
                   )
                   : h(
-                    'div',
-                    { className: 'xhk-grid' },
+                    'ul',
+                    { className: 'xhk-list', 'data-testid': 'xiahua-skills-list' },
                     filteredSkills.map((skill) => {
-                      const meta = statusMeta(skill)
                       const isBusy = busyId === skill.id
+                      const isDimmed = skill.status === 'disabled'
+                      const isInvalid = skill.status === 'invalid'
+                      const isWarning = skill.status === 'warning'
                       const manualOnly = !skill.modelInvocable
-                      const alertText = skill.issues?.[0] || skill.warnings?.[0] || ''
 
                       return h(
-                        'article',
-                        {
-                          key: skill.id,
-                          className: `xhk-card ${skill.status === 'disabled' ? 'is-muted' : ''} ${skill.status === 'invalid' ? 'is-invalid' : ''}`,
-                          onClick: () => setSelectedId(skill.id),
-                        },
+                        'li',
+                        { key: skill.id, className: 'xhk-list-item' },
                         h(
                           'div',
-                          { className: 'xhk-card-top' },
-                          h(
-                            'div',
-                            { className: 'xhk-card-id-wrap' },
-                            h('span', { className: 'xhk-card-name', title: skill.name }, skill.name),
-                            h('span', { className: 'xhk-slash-code' }, `/${skill.name}`),
-                          ),
-                          h(
-                            'div',
-                            { className: 'xhk-card-badges' },
-                            h('span', { className: `xhk-origin-tag ${skill.origin === 'builtin' ? 'is-builtin' : 'is-user'}` }, skill.origin === 'builtin' ? '内置' : '自定义'),
-                            h('span', { className: `xhk-status-badge ${meta.cls}` }, meta.label),
-                          ),
-                        ),
-
-                        h('p', { className: 'xhk-card-desc' }, skill.description || '（未填写技能描述）'),
-
-                        alertText
-                          ? h('div', { className: `xhk-card-alert ${skill.issues?.length ? 'is-err' : 'is-warn'}`, title: alertText }, alertText)
-                          : null,
-
-                        skill.overriddenByUser
-                          ? h('div', { className: 'xhk-card-alert is-info' }, '当前由同名自定义技能覆盖生效')
-                          : null,
-
-                        h(
-                          'div',
-                          { className: 'xhk-card-footer', onClick: (e) => e.stopPropagation() },
-                          h(
-                            'label',
-                            {
-                              className: `xhk-manual-toggle ${manualOnly ? 'is-manual' : ''}`,
-                              title: manualOnly ? '仅允许通过聊天框 / 手动调用' : '允许 AI 根据场景自动触发，也支持 / 手动调用',
+                          {
+                            className: `xhk-row ${isDimmed ? 'is-dimmed' : ''} ${selectedId === skill.id ? 'is-selected' : ''}`,
+                            role: 'button',
+                            tabIndex: 0,
+                            onClick: () => setSelectedId(skill.id),
+                            onKeyDown: (e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault()
+                                setSelectedId(skill.id)
+                              }
                             },
-                            h('input', {
-                              type: 'checkbox',
-                              checked: manualOnly,
-                              disabled: isBusy || !skill.valid,
-                              onChange: (e) => handleToggleManualOnly(skill, e.target.checked),
-                            }),
-                            h('span', null, '仅 / 手动'),
+                          },
+                          h(
+                            'span',
+                            { className: 'xhk-row-glyph', 'aria-hidden': 'true' },
+                            h(DshSpriteIcon, { symbolId: 'dsw-icon-skill-outline-regular', size: 16 }),
                           ),
                           h(
                             'div',
-                            { className: 'xhk-card-controls' },
-                            h('button', {
-                              type: 'button',
-                              className: 'xhk-link-btn',
-                              onClick: () => setSelectedId(skill.id),
-                            }, skill.readonly ? '查看' : '编辑'),
+                            { className: 'xhk-row-content' },
                             h(
-                              'button',
-                              {
-                                type: 'button',
-                                role: 'switch',
-                                'aria-checked': skill.enabled && skill.valid,
-                                'aria-label': skill.enabled ? `停用 ${skill.name}` : `启用 ${skill.name}`,
-                                className: `xhk-switch ${skill.enabled && skill.valid ? 'is-on' : ''}`,
-                                disabled: isBusy || !skill.valid,
-                                onClick: () => handleToggleEnabled(skill, !skill.enabled),
-                              },
-                              h('span', { className: 'xhk-switch-thumb' }),
+                              'div',
+                              { className: 'xhk-row-head' },
+                              h('span', { className: 'xhk-row-title', title: skill.name }, skill.name),
+                              h('span', { className: 'xhk-row-meta-tag' }, skill.origin === 'builtin' ? '内置' : '自定义'),
+                              manualOnly ? h('span', { className: 'xhk-row-meta-tag' }, '仅手动') : null,
+                              skill.overriddenByUser ? h('span', { className: 'xhk-row-meta-tag' }, '已被覆盖') : null,
+                              isInvalid ? h('span', { className: 'xhk-row-alert-tag is-err' }, '校验失败') : null,
+                              isWarning ? h('span', { className: 'xhk-row-alert-tag is-warn' }, '有告警') : null,
                             ),
+                            h(
+                              'div',
+                              { className: 'xhk-row-summary', title: skill.description || '' },
+                              skill.description || '未填写技能简介',
+                            ),
+                          ),
+                          h(
+                            'div',
+                            { className: 'xhk-row-trailing', onClick: (e) => e.stopPropagation() },
+                            h(Switch, {
+                              checked: skill.enabled && skill.valid,
+                              disabled: isBusy || !skill.valid,
+                              ariaLabel: skill.enabled ? `停用 ${skill.name}` : `启用 ${skill.name}`,
+                              onChange: (next) => handleToggleEnabled(skill, next),
+                            }),
                           ),
                         ),
                       )
                     }),
                   ),
-
-              // ── 底部路径信息条 ──
-              h(
-                'footer',
-                { className: 'xhk-path-footer' },
-                h('span', { title: snap.userSkillsDir }, `自定义目录：${snap.userSkillsDir || '%APPDATA%\\XiaHua\\skills'}`),
-                h('span', { className: 'xhk-path-sep' }, '·'),
-                h('span', { title: snap.builtinSkillsDir }, `内置只读目录：${snap.builtinSkillsDir || 'xiahua/skills'}`),
-              ),
             ),
           ),
 
@@ -987,6 +1029,8 @@ window.__ModuleLoader__.load({
               store,
               onClose: () => setSelectedId(''),
               onFeedback: showFeedback,
+              onToggleEnabled: handleToggleEnabled,
+              onToggleManualOnly: handleToggleManualOnly,
             })
             : null,
 
@@ -996,7 +1040,7 @@ window.__ModuleLoader__.load({
               onClose: () => setCreateOpen(false),
               onCreated: (createdId, createdName) => {
                 setCreateOpen(false)
-                showFeedback('ok', `已创建并启用技能「${createdName}」，可直接在聊天框输入 /${createdName} 调用`)
+                showFeedback('ok', `已创建并启用「${createdName}」`)
                 if (createdId) setSelectedId(createdId)
               },
             })
@@ -1011,13 +1055,11 @@ window.__ModuleLoader__.load({
       const store = createSkillsStore()
       const SkillManagerPage = createSkillManagerPage(store)
 
-      // 1. 注册主区域面板（key 必须与 sidebar.panellist 的 id 一致）
       ctx.effect(() => ctx.slots.inject('main', () => ctx.slots.register({
         name: 'main',
         key: PANEL_ID,
       }, SkillManagerPage)), 'xiahua-skill-manager: main panel')
 
-      // 2. 注册左侧边栏「技能」入口（order: 5，排在「插件」0 与「自动化任务」10 之间）
       ctx.effect(() => ctx.slots.inject('sidebar.panellist', () => ctx.slots.register({
         name: 'sidebar.panellist',
         id: PANEL_ID,
@@ -1025,7 +1067,6 @@ window.__ModuleLoader__.load({
         label: () => '技能',
       }, SkillPanelIcon)), 'xiahua-skill-manager: sidebar entry')
 
-      // 3. 暴露轻量桥接供外部或验收脚本跳转至技能管理页
       ctx.effect(() => {
         const bridge = {
           openPanel() {
@@ -1056,118 +1097,99 @@ window.__ModuleLoader__.load({
     stylesheets: {
       'xiahua-skill-manager.css': {
         text: () => `
+/* 1:1 对齐 DSH 原生 TaskManagerPage / PluginManagerPage 视觉与节奏 */
 .xhk-page {
   display: flex;
   flex-direction: column;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
-  color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family);
+  overflow: hidden;
   background: var(--dsw-alias-bg-base);
-}
-.xhk-page,
-.xhk-page *,
-.xhk-page *::before,
-.xhk-page *::after {
-  box-sizing: border-box;
+  color: var(--dsw-alias-label-primary);
+  font-size: 14px;
+  line-height: 1.6;
 }
 .xhk-scroll {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: 28px clamp(24px, 4vw, 48px) 48px;
+  overflow: auto;
+  scrollbar-gutter: stable;
 }
-.xhk-container {
-  width: 100%;
-  max-width: 960px;
+.xhk-content {
+  max-width: calc(960px + 2 * clamp(24px, 4vw, 48px));
   margin: 0 auto;
+  padding: 0 clamp(24px, 4vw, 48px) 48px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  box-sizing: border-box;
+  min-height: 100%;
 }
-.xhk-head {
+@media (max-width: 767px) {
+  .xhk-content {
+    padding-inline: 20px;
+  }
+}
+
+/* 1. 顶部标题与分裂式主操作按钮 */
+.xhk-heading {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
-  flex-wrap: wrap;
+  padding-top: 28px;
+  margin-bottom: 24px;
 }
-.xhk-head-text {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-  flex: 1 1 320px;
-}
-.xhk-title-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-wrap: wrap;
-}
-.xhk-title {
+.xhk-heading h1 {
   margin: 0;
-  font-size: 22px;
-  font-weight: 600;
-  line-height: 1.25;
+  font-size: 20px;
+  line-height: 28px;
+  font-weight: 500;
   color: var(--dsw-alias-label-primary);
 }
-.xhk-native-pill {
-  font-size: 11px;
-  font-weight: 500;
-  padding: 2px 9px;
-  border-radius: 9999px;
-  corner-shape: round;
-  background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
-}
-.xhk-subtitle {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-tertiary);
-}
-.xhk-head-actions {
+.xhk-actions {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex: none;
+}
+.xhk-split-group {
+  display: inline-flex;
+  align-items: stretch;
 }
 .xhk-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 33px;
+  height: 32px;
   padding: 0 12px;
-  border-radius: var(--dsw-radius-sm);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-input-major);
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: transparent;
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
+  line-height: 20px;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 0.12s var(--ds-ease-in-out), border-color 0.12s var(--ds-ease-in-out);
+  transition: background 0.14s ease, border-color 0.14s ease;
 }
 .xhk-btn:hover:not(:disabled) {
   background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-border-l3);
 }
 .xhk-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 .xhk-btn-sm {
-  height: 29px;
+  height: 28px;
   padding: 0 10px;
-  font-size: 12px;
-}
-.xhk-btn-icon {
-  width: 33px;
-  padding: 0;
+  font-size: 12.5px;
+  border-radius: var(--dsw-radius-sm);
 }
 .xhk-btn-primary {
   background: var(--dsw-alias-button-primary-fill);
@@ -1180,295 +1202,326 @@ window.__ModuleLoader__.load({
 }
 .xhk-btn-danger {
   color: var(--dsw-alias-state-error-primary);
+  border-color: transparent;
 }
 .xhk-btn-danger:hover:not(:disabled) {
   background: var(--dsw-alias-state-error-tertiary);
-  border-color: transparent;
 }
 .xhk-btn-danger-solid {
   background: var(--dsw-alias-state-error-primary);
   color: #ffffff;
   border-color: transparent;
 }
-.xhk-btn-danger-solid:hover:not(:disabled) {
-  opacity: 0.92;
-  background: var(--dsw-alias-state-error-primary);
+.xhk-split-main {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
 }
-.xhk-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
+.xhk-split-more {
+  width: 30px;
+  padding: 0;
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+  border-left: 0.5px solid color-mix(in srgb, var(--dsw-alias-label-primary-foreground) 28%, transparent);
 }
-.xhk-search-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 260px;
-  max-width: 360px;
-  height: 34px;
-  padding: 0 11px;
-  border-radius: var(--dsw-radius-md);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-input-major);
-  color: var(--dsw-alias-label-tertiary);
-}
-.xhk-search-wrap:focus-within {
-  border-color: var(--dsw-alias-state-business-primary);
-}
-.xhk-search-input {
-  flex: 1 1 auto;
-  min-width: 0;
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  outline: none;
-}
-.xhk-search-clear {
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 15px;
-  cursor: pointer;
-  padding: 0 2px;
-}
-.xhk-filter-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 3px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-specific-sidebar-fill);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-}
-.xhk-filter-tab {
-  height: 27px;
-  padding: 0 10px;
-  border: none;
-  border-radius: var(--dsw-radius-sm);
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background 0.12s var(--ds-ease-in-out), color 0.12s var(--ds-ease-in-out);
-}
-.xhk-filter-tab:hover {
-  color: var(--dsw-alias-label-primary);
-}
-.xhk-filter-tab.is-active {
-  background: var(--dsw-alias-card-fill);
-  color: var(--dsw-alias-label-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-.xhk-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 9px 13px;
-  border-radius: var(--dsw-radius-md);
-  font-size: 12.5px;
-  line-height: 1.45;
-}
-.xhk-banner.is-ok {
-  background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
-}
-.xhk-banner.is-err {
-  background: var(--dsw-alias-state-error-tertiary);
-  color: var(--dsw-alias-state-error-primary);
-}
-.xhk-banner-close {
-  border: none;
-  background: transparent;
-  color: inherit;
-  font-size: 15px;
-  cursor: pointer;
-}
-.xhk-overwrite-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 14px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
-  font-size: 12.5px;
-}
-.xhk-overwrite-actions {
-  display: flex;
-  gap: 6px;
-}
-.xhk-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 14px;
-}
-.xhk-card {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 15px 16px 13px;
+
+/* 弹出菜单 */
+.xhk-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 30;
+  min-width: 184px;
+  padding: 4px;
   border-radius: var(--dsw-radius-lg);
-  corner-shape: superellipse(1.5);
+  background: var(--dsw-specific-card-fill, var(--dsw-alias-bg-layer-1));
   border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-card-fill);
-  cursor: pointer;
-  transition: border-color 0.14s var(--ds-ease-in-out), background 0.14s var(--ds-ease-in-out), transform 0.14s var(--ds-ease-in-out);
-}
-.xhk-card:hover {
-  border-color: var(--dsw-alias-border-l3);
-  background: var(--dsw-alias-card-fill-hover);
-}
-.xhk-card.is-muted {
-  opacity: 0.72;
-}
-.xhk-card.is-invalid {
-  border-color: var(--dsw-alias-state-error-tertiary);
-}
-.xhk-card-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-.xhk-card-id-wrap {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-width: 0;
 }
-.xhk-card-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.xhk-slash-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
-  color: var(--dsw-alias-label-caption);
-}
-.xhk-card-badges {
-  display: inline-flex;
+.xhk-menu-item {
+  display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 9px;
+  width: 100%;
+  height: 32px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.xhk-menu-item:hover:not(:disabled) {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+.xhk-menu-item:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.xhk-menu-item svg {
+  color: var(--dsw-alias-label-secondary);
   flex-shrink: 0;
 }
-.xhk-origin-tag,
-.xhk-status-badge {
-  font-size: 10.5px;
-  font-weight: 500;
-  padding: 2px 7px;
-  border-radius: 9999px;
-  corner-shape: round;
+
+/* 2. 无框筛选标签（1:1 对齐 TaskManagerPage .filterTabs） */
+.xhk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-bottom: 14px;
+}
+.xhk-filter-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--dsw-radius-sm);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 22px;
   white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
 }
-.xhk-origin-tag.is-builtin {
-  background: var(--dsw-alias-bg-module-platform);
-  color: var(--dsw-alias-label-secondary);
+.xhk-filter-tab:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
 }
-.xhk-origin-tag.is-user {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
+.xhk-filter-tab.is-active {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
-.xhk-status-badge.is-ok {
-  background: var(--dsw-alias-state-success-tertiary);
-  color: var(--dsw-alias-state-success-primary);
+
+/* 3. 通栏极简搜索框（1:1 对齐 TaskManagerPage .searchField） */
+.xhk-search-row {
+  display: flex;
+  align-items: center;
+  margin-bottom: 16px;
 }
-.xhk-status-badge.is-off {
-  background: var(--dsw-alias-bg-module-platform);
+.xhk-search-field {
+  box-sizing: border-box;
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  height: 36px;
+  padding: 0 10px;
+  border: 0.5px solid var(--dsw-alias-border-l3);
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-tertiary);
+  transition: border-color 0.15s ease;
+}
+.xhk-search-field:hover {
+  border-color: var(--dsw-alias-border-l2);
+}
+.xhk-search-field:focus-within {
+  border-color: var(--dsw-alias-state-business-primary);
+}
+.xhk-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 13.5px;
+}
+.xhk-search-input::placeholder {
   color: var(--dsw-alias-label-tertiary);
 }
-.xhk-status-badge.is-warn {
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
+.xhk-search-input::-webkit-search-cancel-button {
+  display: none;
 }
-.xhk-status-badge.is-err {
-  background: var(--dsw-alias-state-error-tertiary);
-  color: var(--dsw-alias-state-error-primary);
-}
-.xhk-card-desc {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--dsw-alias-label-secondary);
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-  min-height: 38px;
-}
-.xhk-card-alert {
-  font-size: 11.5px;
-  padding: 5px 8px;
+.xhk-search-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border: 0;
   border-radius: var(--dsw-radius-sm);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
 }
-.xhk-card-alert.is-warn {
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
+.xhk-search-clear:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
-.xhk-card-alert.is-err {
-  background: var(--dsw-alias-state-error-tertiary);
-  color: var(--dsw-alias-state-error-primary);
-}
-.xhk-card-alert.is-info {
-  background: var(--dsw-alias-state-business-tertiary);
-  color: var(--dsw-alias-state-business-primary);
-}
-.xhk-card-footer {
+
+/* 4. 轻量通知条 */
+.xhk-notice {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-top: 9px;
-  margin-top: auto;
-  border-top: 0.5px solid var(--dsw-alias-border-l1);
+  gap: 10px;
+  margin-bottom: 14px;
+  padding: 9px 12px;
+  border-radius: var(--dsw-radius-lg);
+  background: var(--dsw-specific-sidebar-fill);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
 }
-.xhk-manual-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 11.5px;
+.xhk-notice.is-err {
+  color: var(--dsw-alias-state-error-primary);
+}
+.xhk-notice-close {
+  border: 0;
+  background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
-  user-select: none;
+  font-size: 15px;
+  line-height: 1;
+  padding: 0 2px;
 }
-.xhk-manual-toggle.is-manual {
-  color: var(--dsw-alias-state-business-primary);
-  font-weight: 500;
-}
-.xhk-card-controls {
+.xhk-overwrite-actions {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
+  flex-shrink: 0;
 }
-.xhk-link-btn {
-  border: none;
-  background: transparent;
-  color: var(--dsw-alias-label-secondary);
-  font-family: inherit;
-  font-size: 12px;
-  font-weight: 500;
+
+/* 5. 极简无框技能列表（1:1 对齐 TaskManagerPage .listRows / .row） */
+.xhk-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.xhk-list-item {
+  margin: 0;
+  padding: 0;
+}
+.xhk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 8px;
+  border-radius: var(--dsw-radius-lg);
   cursor: pointer;
-  padding: 2px 4px;
-  border-radius: var(--dsw-radius-xs);
+  transition: background 0.12s ease;
 }
-.xhk-link-btn:hover {
-  color: var(--dsw-alias-label-primary);
+.xhk-row:hover,
+.xhk-row.is-selected {
   background: var(--dsw-alias-interactive-bg-hover);
 }
+.xhk-row-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: flex-start;
+  flex: none;
+  width: 16px;
+  height: 22px;
+  margin-top: 1px;
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhk-row-content {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+.xhk-row-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.xhk-row-title {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 22px;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhk-row-meta-tag {
+  flex: none;
+  font-size: 11.5px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-caption);
+}
+.xhk-row-alert-tag {
+  flex: none;
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 0 6px;
+  border-radius: var(--dsw-radius-xs, 4px);
+}
+.xhk-row-alert-tag.is-warn {
+  color: var(--dsw-alias-state-warning-primary, #b45309);
+  background: var(--dsw-alias-state-warning-tertiary, rgba(245, 158, 11, 0.12));
+}
+.xhk-row-alert-tag.is-err {
+  color: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-state-error-tertiary);
+}
+.xhk-row-summary {
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 21px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xhk-row.is-dimmed .xhk-row-title {
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhk-row.is-dimmed .xhk-row-summary {
+  color: var(--dsw-alias-label-caption);
+}
+.xhk-row.is-dimmed:hover .xhk-row-title {
+  color: var(--dsw-alias-label-primary);
+}
+.xhk-row.is-dimmed:hover .xhk-row-summary {
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhk-row-trailing {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  padding-left: 8px;
+}
+
+/* 空态 */
+.xhk-empty {
+  padding: 48px 16px;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+}
+.xhk-empty-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhk-empty-desc {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* DSH 原生单色胶囊开关（告别刺眼蓝色） */
 .xhk-switch {
   position: relative;
   flex: none;
@@ -1480,153 +1533,117 @@ window.__ModuleLoader__.load({
   background: var(--dsw-alias-border-l3);
   cursor: pointer;
   padding: 2px;
-  transition: background 0.16s var(--ds-ease-in-out);
+  transition: background 0.16s ease;
 }
 .xhk-switch.is-on {
-  background: var(--dsw-alias-state-business-primary);
+  background: var(--dsw-alias-button-primary-fill);
 }
 .xhk-switch:disabled {
-  opacity: 0.45;
+  opacity: 0.4;
   cursor: not-allowed;
 }
 .xhk-switch-thumb {
   display: block;
   width: 15px;
   height: 15px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: #ffffff;
-  transition: transform 0.16s var(--ds-ease-in-out);
+  border-radius: 9999px;
+  background: var(--dsw-alias-label-primary-foreground, #ffffff);
+  transform: translateX(0);
+  transition: transform 0.16s ease;
 }
 .xhk-switch.is-on .xhk-switch-thumb {
   transform: translateX(15px);
 }
-.xhk-empty-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  gap: 10px;
-  padding: 46px 24px;
-  border-radius: var(--dsw-radius-xl);
-  corner-shape: superellipse(1.5);
-  border: 1px dashed var(--dsw-alias-border-l3);
-  background: var(--dsw-specific-sidebar-fill);
-  color: var(--dsw-alias-label-tertiary);
-}
-.xhk-empty-title {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--dsw-alias-label-primary);
-}
-.xhk-empty-desc {
-  margin: 0;
-  max-width: 480px;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--dsw-alias-label-tertiary);
-}
-.xhk-empty-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 6px;
-}
-.xhk-path-footer {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  font-size: 11px;
-  color: var(--dsw-alias-label-caption);
-  padding-top: 4px;
-}
-.xhk-path-sep {
-  opacity: 0.5;
-}
+
+/* 6. 详情抽屉与新建弹窗 */
 .xhk-overlay {
   position: fixed;
   inset: 0;
   z-index: 60;
-  background: var(--dsw-alias-bg-mask-1, rgba(0, 0, 0, 0.4));
+  background: rgba(0, 0, 0, 0.28);
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
+  justify-content: flex-end;
+  align-items: stretch;
 }
 .xhk-drawer {
-  width: min(760px, 100%);
-  max-height: min(86vh, 780px);
+  width: min(640px, 92vw);
+  height: 100%;
+  background: var(--dsw-alias-bg-base);
+  border-left: 0.5px solid var(--dsw-alias-border-l2);
   display: flex;
   flex-direction: column;
-  border-radius: var(--dsw-radius-xl);
-  corner-shape: superellipse(1.5);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-base);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
-  overflow: hidden;
+  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
 }
 .xhk-modal {
-  width: min(560px, 100%);
+  margin: auto;
+  width: min(520px, 92vw);
   max-height: 86vh;
+  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-xl, 16px);
   display: flex;
   flex-direction: column;
-  border-radius: var(--dsw-radius-xl);
-  corner-shape: superellipse(1.5);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-alias-bg-base);
-  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.22);
   overflow: hidden;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.16);
 }
 .xhk-drawer-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 20px;
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  padding: 18px 20px 14px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l1);
 }
 .xhk-drawer-title-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
   min-width: 0;
+  flex: 1;
 }
 .xhk-drawer-title-row {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
 }
 .xhk-drawer-title {
   margin: 0;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 500;
+  line-height: 24px;
   color: var(--dsw-alias-label-primary);
 }
-.xhk-drawer-sub {
+.xhk-tag-muted {
   font-size: 11.5px;
-  color: var(--dsw-alias-label-caption);
-  word-break: break-all;
+  padding: 1px 7px;
+  border-radius: 9999px;
+  background: var(--dsw-alias-bg-module-platform);
+  color: var(--dsw-alias-label-secondary);
+}
+.xhk-drawer-sub {
+  margin-top: 3px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .xhk-drawer-head-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 8px;
+  gap: 6px;
   flex-shrink: 0;
 }
-.xhk-icon-close {
+.xhk-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 28px;
   height: 28px;
-  border: none;
+  border: 0;
   border-radius: var(--dsw-radius-sm);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font-size: 18px;
-  line-height: 1;
   cursor: pointer;
 }
-.xhk-icon-close:hover {
+.xhk-icon-btn:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
@@ -1638,74 +1655,97 @@ window.__ModuleLoader__.load({
 }
 .xhk-drawer-body,
 .xhk-modal-body {
-  flex: 1 1 auto;
+  flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
   padding: 16px 20px;
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
+.xhk-drawer-controls {
+  display: flex;
+  flex-direction: column;
+  border: 0.5px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-lg);
+  padding: 2px 14px;
+}
+.xhk-control-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+}
+.xhk-control-row + .xhk-control-row {
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
+}
+.xhk-modal-switch-row {
+  padding: 6px 0;
+}
+.xhk-control-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.xhk-control-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.xhk-control-desc {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
 .xhk-diag-box {
   padding: 10px 12px;
   border-radius: var(--dsw-radius-md);
-  font-size: 12px;
+  font-size: 12.5px;
+  background: var(--dsw-specific-sidebar-fill);
+  border: 0.5px solid var(--dsw-alias-border-l2);
 }
 .xhk-diag-box.is-err {
-  background: var(--dsw-alias-state-error-tertiary);
   color: var(--dsw-alias-state-error-primary);
 }
 .xhk-diag-box.is-warn {
-  background: var(--dsw-alias-state-warn-tertiary);
-  color: var(--dsw-alias-state-warn-label);
+  color: var(--dsw-alias-state-warning-primary, #b45309);
 }
 .xhk-diag-title {
-  font-weight: 600;
+  font-weight: 500;
   margin-bottom: 4px;
 }
 .xhk-diag-list {
   margin: 0;
-  padding-left: 18px;
-  line-height: 1.55;
+  padding-left: 16px;
 }
 .xhk-files-strip {
   display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  gap: 6px;
 }
 .xhk-files-label {
   font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
-  padding-top: 2px;
 }
 .xhk-files-tags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 6px;
 }
 .xhk-file-chip {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 11px;
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
   padding: 2px 7px;
-  border-radius: var(--dsw-radius-xs);
+  border-radius: var(--dsw-radius-xs, 4px);
   background: var(--dsw-specific-sidebar-fill);
-  color: var(--dsw-alias-label-secondary);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-}
-.xhk-readonly-tip {
-  padding: 8px 12px;
-  border-radius: var(--dsw-radius-md);
-  background: var(--dsw-specific-sidebar-fill);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  font-size: 12px;
   color: var(--dsw-alias-label-secondary);
 }
 .xhk-editor-section {
+  flex: 1;
+  min-height: 260px;
   display: flex;
   flex-direction: column;
   gap: 6px;
-  flex: 1 1 auto;
 }
 .xhk-editor-label-row {
   display: flex;
@@ -1716,57 +1756,36 @@ window.__ModuleLoader__.load({
 .xhk-editor-label {
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 .xhk-editor-hint {
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--dsw-alias-label-tertiary);
 }
-.xhk-editor-textarea {
+.xhk-editor-textarea,
+.xhk-modal-textarea {
+  flex: 1;
+  min-height: 240px;
   width: 100%;
-  min-height: 300px;
+  box-sizing: border-box;
   padding: 12px;
   border-radius: var(--dsw-radius-md);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-input-major);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  font-size: 12px;
+  font-family: var(--ds-font-family-code);
+  font-size: 12.5px;
   line-height: 1.6;
   resize: vertical;
   outline: none;
 }
-.xhk-editor-textarea:focus {
+.xhk-modal-textarea {
+  min-height: 120px;
+}
+.xhk-editor-textarea:focus,
+.xhk-modal-textarea:focus,
+.xhk-input:focus {
   border-color: var(--dsw-alias-state-business-primary);
-}
-.xhk-editor-textarea.is-readonly {
-  background: var(--dsw-specific-sidebar-fill);
-  color: var(--dsw-alias-label-secondary);
-}
-.xhk-drawer-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 13px 20px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-sidebar-fill);
-}
-.xhk-drawer-footer-left,
-.xhk-drawer-footer-right,
-.xhk-confirm-inline {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.xhk-confirm-text {
-  font-size: 12px;
-  color: var(--dsw-alias-state-error-primary);
-  font-weight: 500;
-}
-.xhk-footer-note {
-  font-size: 11.5px;
-  color: var(--dsw-alias-label-caption);
 }
 .xhk-field {
   display: flex;
@@ -1776,47 +1795,45 @@ window.__ModuleLoader__.load({
 .xhk-field-label {
   font-size: 12.5px;
   font-weight: 500;
-  color: var(--dsw-alias-label-primary);
+  color: var(--dsw-alias-label-secondary);
 }
 .xhk-input {
-  width: 100%;
   height: 34px;
-  padding: 0 11px;
-  border-radius: var(--dsw-radius-sm);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-input-major);
+  padding: 0 10px;
+  border-radius: var(--dsw-radius-md);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-input-major, transparent);
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
-  font-size: 12.5px;
+  font-size: 13px;
   outline: none;
 }
-.xhk-input:focus {
-  border-color: var(--dsw-alias-state-business-primary);
+.xhk-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 20px;
+  border-top: 0.5px solid var(--dsw-alias-border-l1);
 }
-.xhk-checkbox-row {
+.xhk-drawer-footer-left,
+.xhk-drawer-footer-right {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
-  color: var(--dsw-alias-label-secondary);
-  cursor: pointer;
 }
-.xhk-modal-textarea {
-  width: 100%;
-  min-height: 130px;
-  padding: 10px 11px;
-  border-radius: var(--dsw-radius-sm);
-  border: 1px solid var(--dsw-alias-border-l2);
-  background: var(--dsw-specific-input-major);
-  color: var(--dsw-alias-label-primary);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+.xhk-footer-note {
   font-size: 12px;
-  line-height: 1.55;
-  resize: vertical;
-  outline: none;
+  color: var(--dsw-alias-label-tertiary);
 }
-.xhk-modal-textarea:focus {
-  border-color: var(--dsw-alias-state-business-primary);
+.xhk-confirm-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.xhk-confirm-text {
+  font-size: 12.5px;
+  color: var(--dsw-alias-state-error-primary);
 }
 `,
       },
