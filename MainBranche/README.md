@@ -7,7 +7,7 @@
 - `deepseek-harness/`：克隆自 `https://github.com/deepseek-ai/deepseek-harness` 的上游源码与构建产物（保持纯净、不直接魔改）。
 - `xiahua/cordis.patch.yml`：虾滑 V2 的插件、预设与模型覆盖配置（默认模型 `glm-5.3-flash`，新增默认 `虾滑策划模式` 同时保留原生 4 模式并启用 `tool-plugin-manager` / `tool-plugin-market`，停用 DeepSeek 官方 API/遥测/源码开发提示/推荐卡片，并挂入虾滑全套原生插件）。
 - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导模块（供 `xiahua-desktop/main.js`、`start-web.ps1`、`start-desktop.ps1` 与 `install-community-plugins.ps1` 共用）：首次自动在 `.dsh-home/profiles/web/package.json` 启用 8 个官方内置实验包、在 `profiles/web/cordis.patch.yml` 预置社区插件市场双索引源，并支持经官方 `dsh plugin --profile web` 预装 2 款高频社区插件（`dsh-mermaid` / `dsh-smart-charts`，含自动 `allowBuilds` 与 `allow-version` 兼容放行，并自动移除已收敛为原生插件的 `@fooxe/dsh-memory`）；已种子项记录于 `.dsh-home/xiahua-profile-seed.json`，后续重启不会覆盖用户手动开关选择。
-- `xiahua/skills/`：虾滑专属技能目录（`虾滑策划模式` 关闭默认全局技能根扫描，仅加载此目录与内置 `office` 技能）。
+- `xiahua/skills/`：虾滑内置只读通用技能目录（预置 5 个通用技能：`xiahua-plugin-dev`、`self-evolution`、`find-skills`、`skill-creator`、`game-table-workflow`，均 100% 适配 DeepSeek Harness / 虾滑 V2 架构并与具体项目解耦；由 `xiahua-skill-manager` 接管并保留原生 `office` / `smart-charts` 技能）。
 - `xiahua/plugins/xiahua-bootstrap/index.ts`：M0 最小验证插件，注册 `xiahua_status` 自检工具。
 - `xiahua/plugins/xiahua-brand/`：虾滑 V2 原生品牌插件，移除侧栏与欢迎页两处 Logo（左上角仅保留纯文字「虾滑」），配合 `cordis.patch.yml` 关闭 DeepSeek 原有品牌、登录、意见反馈与消息点踩入口。
 - `xiahua/plugins/xiahua-designer-context/`：虾滑 V2 策划上下文注入插件（挂载于 `虾滑策划模式` 预设作用域内，通过 `ctx.systemPrompt.context()` 动态读取 `ctx.xiahuaSettings` 活跃项目环境并注入运行时上下文快照）。

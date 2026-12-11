@@ -9,7 +9,7 @@
   - `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness)（以 Git Submodule 方式锁定版本）
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设含 `tool-plugin-manager` / `tool-plugin-market`、全局最小去噪与插件挂载）
   - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 2 款高频社区插件，自动迁出旧第三方 `@fooxe/dsh-memory` 避免双套记忆冲突，绝不覆盖用户后续手动启停配置）
-  - `xiahua/skills/`：虾滑专属技能目录（供 `虾滑策划模式` 独立扫描，隔离个人全局编程技能并保留内置 `office` 技能）
+  - `xiahua/skills/`：虾滑内置只读通用技能目录（预置 5 个通用技能：`xiahua-plugin-dev` 虾滑 V2 插件化自我开发指导、`self-evolution` 自我提升与经验沉淀、`find-skills` 技能与插件生态发现、`skill-creator` 技能制作工坊、`game-table-workflow` 通用游戏配表与安全改表工作流；并隔离个人全局编程技能、保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
   - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
