@@ -23,6 +23,7 @@ import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildFastNsisInstaller } from './make-fast-installer.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_ROOT = path.resolve(__dirname, '..');
@@ -33,7 +34,7 @@ const STAGING_ROOT = path.join(DESKTOP_ROOT, 'build-staging');
 const DIST_ROOT = path.join(DESKTOP_ROOT, 'dist');
 
 const PKG = JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
-const APP_VERSION = PKG.version || '1.1.0';
+const APP_VERSION = PKG.version || '1.1.1';
 
 // 仅在包根目录跳过的纯测试/CI 目录（严禁跳过 docs/、assets/、skills/ 或任何运行态子目录）
 const SKIP_ROOT_DIRS = new Set([
@@ -44,6 +45,62 @@ const SKIP_ROOT_DIRS = new Set([
   '.turbo',
   '.github',
 ]);
+
+// 仅面向 Windows x64：跳过纯单元测试/浏览器 Worker 调试包及明确不支持 win32/x64 的包（如 dsh-cua-macos）
+const SKIP_PACKAGES = new Set([
+  '@deepseek-ai/dsh-cua-macos',
+  '@deepseek-ai/dsh-client-test-runtime',
+  '@deepseek-ai/dsh-experimental-webworker-runtime',
+]);
+
+// Electron 语言包仅保留中/英/日（其余 50 个非目标语种 .pak 约 44MB 无需随 Windows 安装包释放）
+const KEEP_ELECTRON_LOCALES = new Set([
+  'zh-CN.pak',
+  'zh-TW.pak',
+  'en-US.pak',
+  'en-GB.pak',
+  'ja.pak',
+]);
+
+// 仅用于外部第三方 npm 包（绝不触碰 @deepseek-ai/* 与 xiahua/*）的纯非运行态文档/配置文件名
+const EXTERNAL_NON_RUNTIME_FILES = new Set([
+  'readme',
+  'readme.md',
+  'readme.markdown',
+  'readme.txt',
+  'changelog',
+  'changelog.md',
+  'changelog.txt',
+  'history.md',
+  'contributing.md',
+  'security.md',
+  'authors',
+  'authors.md',
+  'code_of_conduct.md',
+  'funding.yml',
+  '.npmignore',
+  '.eslintrc',
+  '.eslintrc.js',
+  '.eslintrc.json',
+  '.prettierrc',
+  '.prettierrc.json',
+  '.editorconfig',
+  'tsconfig.json',
+  'tsconfig.build.json',
+  'makefile',
+]);
+
+function shouldSkipPackageForWin64(pkgName, pkgRoot) {
+  if (SKIP_PACKAGES.has(pkgName)) return true;
+  const pkgJsonPath = path.join(pkgRoot, 'package.json');
+  if (!fs.existsSync(pkgJsonPath)) return false;
+  try {
+    const j = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
+    if (Array.isArray(j.os) && j.os.length > 0 && !j.os.includes('win32')) return true;
+    if (Array.isArray(j.cpu) && j.cpu.length > 0 && !j.cpu.includes('x64')) return true;
+  } catch { /* ignore */ }
+  return false;
+}
 
 function logStep(title) {
   console.log(`\n========== ${title} ==========`);
@@ -66,7 +123,7 @@ function packageHasCompiledOutput(pkgRoot) {
   }
 }
 
-function createPackageFilter(pkgRoot, hasCompiledOut) {
+function createPackageFilter(pkgRoot, hasCompiledOut, isExternalThirdParty) {
   return (srcPath) => {
     const bn = path.basename(srcPath);
     const lower = bn.toLowerCase();
@@ -77,7 +134,7 @@ function createPackageFilter(pkgRoot, hasCompiledOut) {
     const topSeg = rel.split('/')[0];
     if (SKIP_ROOT_DIRS.has(topSeg)) return false;
 
-    // 仅跳过 100% 确定非运行态的构建与类型产物（绝不删除 .md / docs/ / .json / .yml / 功能包）
+    // 仅跳过 100% 确定非运行态的构建与类型产物（绝不删除 @deepseek-ai/* 的 .md / docs/ / SKILL.md）
     if (
       lower.endsWith('.map')
       || lower.endsWith('.d.ts')
@@ -88,7 +145,14 @@ function createPackageFilter(pkgRoot, hasCompiledOut) {
       || lower.endsWith('.test.js')
       || lower.endsWith('.spec.ts')
       || lower.endsWith('.test.ts')
+      || lower.endsWith('.swift')
+      || lower.endsWith('.xcodeproj')
     ) {
+      return false;
+    }
+
+    // 仅对外部第三方 npm 包跳过根/子目录的纯说明文档与 lint/ts 配置（绝不触碰 @deepseek-ai/* 插件包）
+    if (isExternalThirdParty && EXTERNAL_NON_RUNTIME_FILES.has(lower)) {
       return false;
     }
 
@@ -142,13 +206,14 @@ function listPackagesInNm(nmDir) {
   return found;
 }
 
-function copyPkg(srcDir, destDir) {
+function copyPkg(srcDir, destDir, pkgName = '') {
   const dropSrcDir = packageHasCompiledOutput(srcDir);
+  const isExternalThirdParty = Boolean(pkgName) && !pkgName.startsWith('@deepseek-ai/');
   fs.mkdirSync(path.dirname(destDir), { recursive: true });
   fs.cpSync(srcDir, destDir, {
     recursive: true,
     dereference: true,
-    filter: createPackageFilter(srcDir, dropSrcDir),
+    filter: createPackageFilter(srcDir, dropSrcDir, isExternalThirdParty),
   });
 }
 
@@ -232,10 +297,12 @@ function stageDshRuntime(dshRuntimeOut) {
     const rootPlaced = new Map();
 
     // Pass 1: Direct deps of @deepseek-ai/dsh
+    let skippedNonWin = 0;
     for (const pkg of listPackagesInNm(path.join(rawDeploy, 'node_modules'))) {
       const realSrc = fs.realpathSync(pkg.dir);
+      if (shouldSkipPackageForWin64(pkg.name, realSrc)) { skippedNonWin++; continue; }
       if (!rootPlaced.has(pkg.name)) {
-        copyPkg(realSrc, path.join(outNm, ...pkg.name.split('/')));
+        copyPkg(realSrc, path.join(outNm, ...pkg.name.split('/')), pkg.name);
         rootPlaced.set(pkg.name, { version: readPkgVersion(realSrc), realSrc });
       }
     }
@@ -249,8 +316,9 @@ function stageDshRuntime(dshRuntimeOut) {
       const entryNm = path.join(pnpmStore, ent.name, 'node_modules');
       for (const pkg of listPackagesInNm(entryNm)) {
         const realSrc = fs.realpathSync(pkg.dir);
+        if (shouldSkipPackageForWin64(pkg.name, realSrc)) { skippedNonWin++; continue; }
         if (!rootPlaced.has(pkg.name)) {
-          copyPkg(realSrc, path.join(outNm, ...pkg.name.split('/')));
+          copyPkg(realSrc, path.join(outNm, ...pkg.name.split('/')), pkg.name);
           rootPlaced.set(pkg.name, { version: readPkgVersion(realSrc), realSrc });
         }
       }
@@ -272,12 +340,13 @@ function stageDshRuntime(dshRuntimeOut) {
         if (!fs.existsSync(ownerDest)) continue;
         for (const dep of deps) {
           const depReal = fs.realpathSync(dep.dir);
+          if (shouldSkipPackageForWin64(dep.name, depReal)) continue;
           const depVer = readPkgVersion(depReal);
           const rootInfo = rootPlaced.get(dep.name);
           if (rootInfo && rootInfo.version !== depVer) {
             const nestedDest = path.join(ownerDest, 'node_modules', ...dep.name.split('/'));
             if (!fs.existsSync(nestedDest)) {
-              copyPkg(depReal, nestedDest);
+              copyPkg(depReal, nestedDest, dep.name);
               nestedCount++;
             }
           }
@@ -313,10 +382,11 @@ function stageDshRuntime(dshRuntimeOut) {
     for (const pDir of workspaceRoots) {
       const pJson = JSON.parse(fs.readFileSync(path.join(pDir, 'package.json'), 'utf8'));
       if (!pJson.name) continue;
+      if (shouldSkipPackageForWin64(pJson.name, pDir)) { skippedNonWin++; continue; }
       if (!rootPlaced.has(pJson.name) || FORCE_EXTRA.has(pJson.name)) {
         const dest = path.join(outNm, ...pJson.name.split('/'));
         fs.rmSync(dest, { recursive: true, force: true });
-        copyPkg(pDir, dest);
+        copyPkg(pDir, dest, pJson.name);
         rootPlaced.set(pJson.name, { version: pJson.version || '', realSrc: pDir });
         wsAdded++;
       }
@@ -324,7 +394,7 @@ function stageDshRuntime(dshRuntimeOut) {
 
     const s = countTree(dshRuntimeOut);
     console.log(
-      `dsh-runtime ready: rootPkgs=${rootPlaced.size}, nested=${nestedCount}, wsAdded=${wsAdded}, files=${s.files}, size=${(s.bytes / 1048576).toFixed(1)} MB`
+      `dsh-runtime ready: rootPkgs=${rootPlaced.size}, nested=${nestedCount}, wsAdded=${wsAdded}, skippedNonWin=${skippedNonWin}, files=${s.files}, size=${(s.bytes / 1048576).toFixed(1)} MB`
     );
   } finally {
     try { fs.rmSync(rawDeploy, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -432,7 +502,10 @@ function main() {
   const xiahuaOut = path.join(STAGING_ROOT, 'xiahua');
   const runtimeOut = path.join(STAGING_ROOT, 'runtime');
 
-  fs.rmSync(DIST_ROOT, { recursive: true, force: true });
+  fs.mkdirSync(DIST_ROOT, { recursive: true });
+  fs.rmSync(path.join(DIST_ROOT, 'win-unpacked'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+  fs.rmSync(path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe`), { force: true, maxRetries: 5, retryDelay: 300 });
+  fs.rmSync(path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe.sha256`), { force: true, maxRetries: 5, retryDelay: 300 });
   if (reuseStaging && fs.existsSync(path.join(dshRuntimeOut, 'lib', 'bin.js'))) {
     console.log('[reuse-staging] 复用已有 dsh-runtime，仅刷新 xiahua 与 runtime');
     stageXiaHuaAssets(xiahuaOut);
@@ -445,7 +518,7 @@ function main() {
     stageBundledNode(runtimeOut);
   }
 
-  logStep('4/5 打包 Windows 桌面端（electron-builder asar + NSIS）');
+  logStep('4/5 打包 Windows 桌面端（electron-builder --dir asar + 极速一步直解 NSIS）');
   const ebConfig = {
     appId: 'com.gumustudio.xiahua',
     productName: 'XiaHua',
@@ -472,29 +545,18 @@ function main() {
     ],
     afterPack: path.join(STAGING_ROOT, 'after-pack.cjs'),
     win: {
-      target: dirOnly ? ['dir'] : ['nsis'],
+      target: ['dir'],
       icon: 'assets/xiahua.ico',
       executableName: 'XiaHua',
       signAndEditExecutable: true,
-    },
-    nsis: {
-      oneClick: false,
-      perMachine: false,
-      allowToChangeInstallationDirectory: true,
-      createDesktopShortcut: true,
-      createStartMenuShortcut: true,
-      shortcutName: 'XiaHua',
-      installerIcon: 'assets/xiahua.ico',
-      uninstallerIcon: 'assets/xiahua.ico',
-      installerHeaderIcon: 'assets/xiahua.ico',
-      artifactName: 'XiaHua-${version}-Setup-win-x64.${ext}',
-      deleteAppDataOnUninstall: false,
     },
   };
 
   const afterPackScript = `'use strict';
 const fs = require('fs');
 const path = require('path');
+
+const KEEP_LOCALES = new Set(${JSON.stringify([...KEEP_ELECTRON_LOCALES])});
 
 function countDir(dir) {
   let files = 0, bytes = 0;
@@ -519,6 +581,19 @@ exports.default = async function afterPack(context) {
     console.log('[afterPack] copying', folder, '->', dest);
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(src, dest, { recursive: true });
+  }
+
+  // 仅保留中/英/日 Electron 语言包，清理其余 50 个非目标语种 .pak（节省 ~44MB）
+  const localesDir = path.join(context.appOutDir, 'locales');
+  if (fs.existsSync(localesDir)) {
+    let removedLocales = 0;
+    for (const ent of fs.readdirSync(localesDir, { withFileTypes: true })) {
+      if (ent.isFile() && !KEEP_LOCALES.has(ent.name)) {
+        fs.rmSync(path.join(localesDir, ent.name), { force: true });
+        removedLocales++;
+      }
+    }
+    console.log('[afterPack] trimmed non-CJK/EN locales:', removedLocales, 'kept:', KEEP_LOCALES.size);
   }
 
   const requiredProbes = [
@@ -547,8 +622,7 @@ exports.default = async function afterPack(context) {
   fs.writeFileSync(configPath, JSON.stringify(ebConfig, null, 2), 'utf8');
 
   const ebCli = findElectronBuilderCli();
-  const ebArgs = [ebCli, '--win', '--x64', '--config', configPath, '--publish', 'never'];
-  if (dirOnly) ebArgs.push('--dir');
+  const ebArgs = [ebCli, '--win', '--x64', '--dir', '--config', configPath, '--publish', 'never'];
 
   const ebRes = spawnSync(process.execPath, ebArgs, {
     cwd: DESKTOP_ROOT,
@@ -559,7 +633,19 @@ exports.default = async function afterPack(context) {
     stdio: 'inherit',
   });
   if (ebRes.status !== 0) {
-    throw new Error(`electron-builder 打包失败 (exit=${ebRes.status})`);
+    throw new Error(`electron-builder --dir 打包失败 (exit=${ebRes.status})`);
+  }
+
+  const unpackedDir = path.join(DIST_ROOT, 'win-unpacked');
+  const installerPath = path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe`);
+  if (!dirOnly) {
+    buildFastNsisInstaller({
+      unpackedDir,
+      outputExe: installerPath,
+      stagingDir: path.join(STAGING_ROOT, 'nsis-build'),
+      version: APP_VERSION,
+      iconPath: path.join(DESKTOP_ROOT, 'assets', 'xiahua.ico'),
+    });
   }
 
   logStep('5/5 生成 SHA-256 校验与清理临时目录');

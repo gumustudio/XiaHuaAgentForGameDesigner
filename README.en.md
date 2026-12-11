@@ -15,7 +15,7 @@ Multi-session AI Assistant · Open-Source **Univer** Spreadsheet Workbench · Mi
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.1.0-111827?style=flat-square" alt="Release v1.1.0" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.1.1-111827?style=flat-square" alt="Release v1.1.1" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20(MIT)-2563EB?style=flat-square" alt="DeepSeek Harness" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
@@ -97,7 +97,7 @@ See [Doc/ARCHITECTURE.md](Doc/ARCHITECTURE.md) for the full module layout and pl
 
 ### Option 1: Install Windows Release (Recommended)
 
-1. Download the latest Windows installer (e.g. `XiaHua-1.1.0-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
+1. Download the latest Windows installer (e.g. `XiaHua-1.1.1-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
 2. Run the installer and launch **XiaHua** (**no Node.js or Git installation required**).
 3. Open **Settings → Models** to add your preferred LLM API key, then bind your design tables folder under **Settings → Game Project**.
 
