@@ -49,7 +49,7 @@
   let currentMode = 'chat';
   let currentDshState = { status: 'starting', url: '', port: 0, error: '', logs: [] };
   let appMeta = {
-    version: '1.0.0',
+    version: '1.0.1',
     milestone: 'XiaHua Desktop',
     mainRoot: '',
     dshHome: '',

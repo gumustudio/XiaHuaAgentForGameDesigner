@@ -9,7 +9,20 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
-const ExcelJS = require('exceljs');
+
+function loadExcelJS() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs') : '',
+    path.resolve(__dirname, '..', '..', 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs'),
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) {
+      return require(cand);
+    }
+  }
+  return require('exceljs');
+}
+const ExcelJS = loadExcelJS();
 
 const SUPPORTED_EXTS = new Set(['.xlsx', '.xlsm', '.csv', '.tsv']);
 const MAX_BACKUPS_PER_FILE = 15;

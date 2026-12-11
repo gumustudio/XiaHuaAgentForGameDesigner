@@ -206,14 +206,29 @@ function ensureLocalWorkspaceBundleLinks(profileDir, pkg, dshDir) {
 
     const linkLocation = path.join(profileDir, 'node_modules', ...pkgName.split('/'));
     let needsLink = true;
-    if (fs.existsSync(linkLocation)) {
+    let existingStat = null;
+    try {
+      existingStat = fs.lstatSync(linkLocation);
+    } catch {
+      existingStat = null;
+    }
+    if (existingStat) {
+      let sameTarget = false;
       try {
-        if (fs.realpathSync(linkLocation).toLowerCase() === fs.realpathSync(targetDir).toLowerCase()) {
-          needsLink = false;
-        } else {
-          fs.rmSync(linkLocation, { recursive: true, force: true });
-        }
+        sameTarget = fs.realpathSync(linkLocation).toLowerCase() === fs.realpathSync(targetDir).toLowerCase();
       } catch {
+        sameTarget = false;
+      }
+      if (sameTarget) {
+        needsLink = false;
+      } else if (existingStat.isSymbolicLink()) {
+        // 严禁对 Windows 目录联接 (junction) 调用 fs.rmSync({ recursive: true })，以免穿透删除目标目录！
+        try {
+          fs.unlinkSync(linkLocation);
+        } catch {
+          try { fs.rmdirSync(linkLocation); } catch { /* ignore */ }
+        }
+      } else {
         try { fs.rmSync(linkLocation, { recursive: true, force: true }); } catch { /* ignore */ }
       }
     }

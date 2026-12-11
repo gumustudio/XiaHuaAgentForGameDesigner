@@ -28,7 +28,7 @@ export function apply(ctx: any) {
     async execute() {
       return JSON.stringify({
         product: 'XiaHuaAgentForGameDesigner',
-        version: '1.0.0',
+        version: '1.0.1',
         baseRuntime: 'deepseek-harness (Cordis)',
         pluginMounted: 'xiahua-bootstrap',
         timestamp: new Date().toISOString(),

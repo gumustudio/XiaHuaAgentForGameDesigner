@@ -20,6 +20,18 @@ let cachedExcelJS: any = null
 export function loadExcelJS(): any {
   if (cachedExcelJS) return cachedExcelJS
 
+  // 优先加载打包态单文件精简 bundle（避免释放数千个 node_modules 零散小文件）
+  const bundledExcel = join(__dirname, 'vendor', 'exceljs.cjs')
+  if (existsSync(bundledExcel)) {
+    try {
+      const req = createRequire(import.meta.url)
+      cachedExcelJS = req(bundledExcel)
+      return cachedExcelJS
+    } catch {
+      // fall through to standard resolution
+    }
+  }
+
   const appRoot = (process.env.XIAHUA_APP_ROOT || '').trim()
   const probeBases = [
     appRoot ? join(appRoot, 'package.json') : '',

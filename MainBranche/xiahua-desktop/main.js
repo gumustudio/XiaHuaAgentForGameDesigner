@@ -22,7 +22,7 @@ const APP_PKG = (() => {
     return {};
   }
 })();
-const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.0.0';
+const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.0.1';
 
 const { ensureWebProfileSeeded } = require(path.join(XIAHUA_DIR, 'scripts', 'bootstrap-profile.cjs'));
 const { materializeRuntimePatch } = require(path.join(XIAHUA_DIR, 'scripts', 'runtime-patch.cjs'));
@@ -328,6 +328,10 @@ async function startManagedDsh() {
     XIAHUA_ROOT: XIAHUA_DIR,
     XIAHUA_DSH_DIR: DSH_DIR,
     XIAHUA_APP_ROOT: DESKTOP_ROOT,
+    XIAHUA_APP_VERSION: APP_VERSION,
+    XIAHUA_ELECTRON_VERSION: process.versions.electron || '',
+    XIAHUA_UNIVER_VERSION: (APP_PKG.dependencies && APP_PKG.dependencies['@univerjs/presets']) || '',
+    XIAHUA_EXCELJS_VERSION: (APP_PKG.dependencies && APP_PKG.dependencies.exceljs) || '',
     // 启用 Node 24 原生 V8 字节码编译缓存，二次及后续冷启动大幅提速
     NODE_COMPILE_CACHE: NODE_COMPILE_CACHE_DIR,
   };

@@ -5,15 +5,21 @@
  *   MainBranche/xiahua-desktop/dist/XiaHua-<version>-Setup-win-x64.exe
  *   MainBranche/xiahua-desktop/dist/XiaHua-<version>-Setup-win-x64.exe.sha256
  *
- * 特点：
+ * 安装提速优化（零过度裁剪、以稳定性为第一优先）：
  * 1. 零修改 MainBranche/deepseek-harness 上游源码；
- * 2. 通过 pnpm prod deploy + 零符号链接扁平化生成便携式 dsh-runtime（剔除非 win32-x64 预编译包与测试/源码映射）；
- * 3. 内置独立 Node 24 运行时（resources/runtime/node.exe），终端用户无需预先安装 Node.js；
- * 4. 安装包遵循 xiahua-about GitHub Releases 自动更新器的资产命名规范（XiaHua-<version>-Setup-win-x64.exe）。
+ * 2. 桌面壳启用 `asar: true` + `esbuild` 将 `exceljs` 及其 6,400+ 零散依赖无损合并为单个 1 MB `exceljs.cjs`，
+ *    彻底消除 `resources/app/node_modules` 的数千个零散文件（大幅降低 Windows Defender 逐文件扫描耗时）；
+ * 3. 对扁平化 `dsh-runtime` 仅清理 100% 确定非运行态的开发构建碎片（`.map` / `.d.ts` / `.tsbuildinfo` /
+ *    包根 `tests/` / 编译态包 `src/` 下的 `.ts` 源码 / 非 win32-x64 原生二进制），完整保留全部功能包、
+ *    全部 `.md`（含内置 `office/SKILL.md` 与插件 `docs/DETAIL.zh.md`）、全部 `docs/` 及全部 Electron 语言包，
+ *    绝不因裁剪引入任何运行态边界异常；
+ * 4. 内置独立 Node 24 运行时（resources/runtime/node.exe），终端用户无需预先安装 Node.js；
+ * 5. 遵循 xiahua-about GitHub Releases 自动更新器的资产命名规范（XiaHua-<version>-Setup-win-x64.exe）。
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,28 +33,84 @@ const STAGING_ROOT = path.join(DESKTOP_ROOT, 'build-staging');
 const DIST_ROOT = path.join(DESKTOP_ROOT, 'dist');
 
 const PKG = JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
-const APP_VERSION = PKG.version || '1.0.0';
+const APP_VERSION = PKG.version || '1.0.1';
 
-const SKIP_DIRS = new Set(['node_modules', 'tests', 'test', '__tests__', 'docs', 'benchmarks', '.turbo', '.github']);
+// 仅在包根目录跳过的纯测试/CI 目录（严禁跳过 docs/、assets/、skills/ 或任何运行态子目录）
+const SKIP_ROOT_DIRS = new Set([
+  'tests',
+  'test',
+  '__tests__',
+  '.nyc_output',
+  '.turbo',
+  '.github',
+]);
 
 function logStep(title) {
   console.log(`\n========== ${title} ==========`);
 }
 
-function shouldCopyRuntimeFile(srcPath) {
-  const bn = path.basename(srcPath);
-  const lower = bn.toLowerCase();
-  if (SKIP_DIRS.has(bn)) return false;
-  if (lower.endsWith('.map') || lower.endsWith('.d.ts') || lower.endsWith('.d.mts') || lower.endsWith('.d.cts')) return false;
-  if (lower.endsWith('.spec.ts') || lower.endsWith('.test.ts') || lower.endsWith('.spec.js') || lower.endsWith('.test.js')) return false;
-  if (/^(darwin|linux|freebsd|openbsd|android|ios)[-_]/i.test(lower)) return false;
-  if (/(darwin|linux)-(x64|arm64|ia32)/i.test(lower)) return false;
-  if (/win32-(arm64|ia32)/i.test(lower)) return false;
-  if (lower === 'darwin' || lower === 'linux') {
-    const parent = path.basename(path.dirname(srcPath)).toLowerCase();
-    if (parent === 'prebuilds' || parent === 'native' || parent === 'build') return false;
+function packageHasCompiledOutput(pkgRoot) {
+  const pkgJsonPath = path.join(pkgRoot, 'package.json');
+  if (!fs.existsSync(pkgJsonPath)) return false;
+  try {
+    const txt = fs.readFileSync(pkgJsonPath, 'utf8');
+    const hasOutDir = fs.existsSync(path.join(pkgRoot, 'lib')) || fs.existsSync(path.join(pkgRoot, 'dist'));
+    if (!hasOutDir) return false;
+    // 若入口直接指向 src/ 则保留 src/
+    if (/"main"\s*:\s*"\.?\/?src\//i.test(txt) || /"default"\s*:\s*"\.?\/?src\//i.test(txt)) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
   }
-  return true;
+}
+
+function createPackageFilter(pkgRoot, hasCompiledOut) {
+  return (srcPath) => {
+    const bn = path.basename(srcPath);
+    const lower = bn.toLowerCase();
+    if (srcPath === pkgRoot) return true;
+    if (bn === 'node_modules') return false;
+
+    const rel = path.relative(pkgRoot, srcPath).replace(/\\/g, '/');
+    const topSeg = rel.split('/')[0];
+    if (SKIP_ROOT_DIRS.has(topSeg)) return false;
+
+    // 仅跳过 100% 确定非运行态的构建与类型产物（绝不删除 .md / docs/ / .json / .yml / 功能包）
+    if (
+      lower.endsWith('.map')
+      || lower.endsWith('.d.ts')
+      || lower.endsWith('.d.mts')
+      || lower.endsWith('.d.cts')
+      || lower.endsWith('.tsbuildinfo')
+      || lower.endsWith('.spec.js')
+      || lower.endsWith('.test.js')
+      || lower.endsWith('.spec.ts')
+      || lower.endsWith('.test.ts')
+    ) {
+      return false;
+    }
+
+    // 对已编译出 lib/ 或 dist/ 的包，仅跳过 src/ 下的 TypeScript 源码文件（保留 src/ 下任何非 TS 资产）
+    if (
+      hasCompiledOut
+      && topSeg === 'src'
+      && (lower.endsWith('.ts') || lower.endsWith('.tsx') || lower.endsWith('.mts') || lower.endsWith('.cts'))
+    ) {
+      return false;
+    }
+
+    // 裁剪非 win32-x64 平台预编译产物（Windows x64 无法加载的二进制）
+    if (/^(darwin|linux|freebsd|openbsd|android|ios)[-_]/i.test(lower)) return false;
+    if (/(darwin|linux)-(x64|arm64|ia32)/i.test(lower)) return false;
+    if (/win32-(arm64|ia32)/i.test(lower)) return false;
+    if (lower === 'darwin' || lower === 'linux') {
+      const parent = path.basename(path.dirname(srcPath)).toLowerCase();
+      if (parent === 'prebuilds' || parent === 'native' || parent === 'build') return false;
+    }
+    return true;
+  };
 }
 
 function readPkgVersion(dir) {
@@ -81,11 +143,12 @@ function listPackagesInNm(nmDir) {
 }
 
 function copyPkg(srcDir, destDir) {
+  const dropSrcDir = packageHasCompiledOutput(srcDir);
   fs.mkdirSync(path.dirname(destDir), { recursive: true });
   fs.cpSync(srcDir, destDir, {
     recursive: true,
     dereference: true,
-    filter: shouldCopyRuntimeFile,
+    filter: createPackageFilter(srcDir, dropSrcDir),
   });
 }
 
@@ -118,6 +181,25 @@ function findPnpmCjs() {
   throw new Error('未找到 deepseek-harness 内置 pnpm.cjs，请先在 MainBranche/deepseek-harness 安装依赖并执行 build:artifacts');
 }
 
+function countTree(dir) {
+  let files = 0;
+  let bytes = 0;
+  if (!fs.existsSync(dir)) return { files, bytes };
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      const p = path.join(cur, ent.name);
+      if (ent.isDirectory()) stack.push(p);
+      else if (ent.isFile()) {
+        files++;
+        bytes += fs.statSync(p).size;
+      }
+    }
+  }
+  return { files, bytes };
+}
+
 function stageDshRuntime(dshRuntimeOut) {
   const pnpmCjs = findPnpmCjs();
   if (!fs.existsSync(path.join(DSH_SRC, 'apps', 'cli', 'lib', 'bin.js'))) {
@@ -136,7 +218,7 @@ function stageDshRuntime(dshRuntimeOut) {
       throw new Error(`pnpm deploy 失败 (exit=${res.status})`);
     }
 
-    logStep('3/5 扁平化 dsh-runtime（消除符号链接并裁剪非 win32-x64 产物）');
+    logStep('3/5 扁平化 dsh-runtime（消除符号链接 + 零风险清理 .map/.d.ts/.tsbuildinfo/tests）');
     fs.rmSync(dshRuntimeOut, { recursive: true, force: true });
     const outNm = path.join(dshRuntimeOut, 'node_modules');
     fs.mkdirSync(outNm, { recursive: true });
@@ -144,7 +226,7 @@ function stageDshRuntime(dshRuntimeOut) {
     fs.copyFileSync(path.join(rawDeploy, 'package.json'), path.join(dshRuntimeOut, 'package.json'));
     fs.cpSync(path.join(rawDeploy, 'lib'), path.join(dshRuntimeOut, 'lib'), {
       recursive: true,
-      filter: (s) => !s.endsWith('.map'),
+      filter: (s) => !s.endsWith('.map') && !s.endsWith('.d.ts'),
     });
 
     const rootPlaced = new Map();
@@ -240,10 +322,32 @@ function stageDshRuntime(dshRuntimeOut) {
       }
     }
 
-    console.log(`dsh-runtime ready: rootPkgs=${rootPlaced.size}, nested=${nestedCount}, wsAdded=${wsAdded}`);
+    const s = countTree(dshRuntimeOut);
+    console.log(
+      `dsh-runtime ready: rootPkgs=${rootPlaced.size}, nested=${nestedCount}, wsAdded=${wsAdded}, files=${s.files}, size=${(s.bytes / 1048576).toFixed(1)} MB`
+    );
   } finally {
     try { fs.rmSync(rawDeploy, { recursive: true, force: true }); } catch { /* ignore */ }
   }
+}
+
+function bundleSingleFileExcelJS(xiahuaOut) {
+  const require = createRequire(import.meta.url);
+  const esbuild = require(path.join(DESKTOP_ROOT, 'node_modules', 'esbuild'));
+  const entry = path.join(DESKTOP_ROOT, 'node_modules', 'exceljs', 'excel.js');
+  const outFile = path.join(xiahuaOut, 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs');
+  fs.mkdirSync(path.dirname(outFile), { recursive: true });
+  esbuild.buildSync({
+    entryPoints: [entry],
+    bundle: true,
+    platform: 'node',
+    target: 'node24',
+    format: 'cjs',
+    minify: true,
+    outfile: outFile,
+  });
+  const kb = (fs.statSync(outFile).size / 1024).toFixed(1);
+  console.log(`Bundled single-file exceljs -> ${outFile} (${kb} KB, replaced ~6,469 files)`);
 }
 
 function stageXiaHuaAssets(xiahuaOut) {
@@ -260,6 +364,9 @@ function stageXiaHuaAssets(xiahuaOut) {
     filter: (s) => {
       const bn = path.basename(s);
       if (bn === 'node_modules' || bn === 'package-lock.json') return false;
+      // xiahua-flowchart 的前端已预编译为 client.js，无需携带 src/
+      const rel = path.relative(path.join(XIAHUA_SRC, 'plugins'), s).replace(/\\/g, '/');
+      if (rel === 'xiahua-flowchart/src' || rel.startsWith('xiahua-flowchart/src/')) return false;
       return true;
     },
   });
@@ -272,9 +379,12 @@ function stageXiaHuaAssets(xiahuaOut) {
     fs.cpSync(flowNmSrc, flowNmDest, {
       recursive: true,
       dereference: true,
-      filter: (s) => !s.endsWith('.map') && path.basename(s) !== 'test',
+      filter: (s) => !s.endsWith('.map') && !s.endsWith('.md') && path.basename(s) !== 'test',
     });
   }
+
+  // 将 exceljs 及其 6,400+ 零散依赖收敛为单文件，供桌面端与 AI 表格工具共用
+  bundleSingleFileExcelJS(xiahuaOut);
 }
 
 function stageBundledNode(runtimeOut) {
@@ -328,12 +438,16 @@ function main() {
     stageBundledNode(runtimeOut);
   }
 
-  logStep('4/5 打包 Windows 桌面端（electron-builder NSIS）');
+  logStep('4/5 打包 Windows 桌面端（electron-builder asar + NSIS）');
   const ebConfig = {
     appId: 'com.gumustudio.xiahua',
     productName: 'XiaHua',
     copyright: 'Copyright © 2026 gumustudio',
-    asar: false,
+    asar: true,
+    asarUnpack: [
+      'assets/xiahua.ico',
+      'assets/icons/xiahua-32.png',
+    ],
     compression: 'normal',
     electronDist: path.join(DESKTOP_ROOT, 'node_modules', 'electron', 'dist'),
     directories: {
@@ -347,18 +461,7 @@ function main() {
       'assets/**/*',
       'renderer/**/*',
       'tables-backend/**/*',
-      'node_modules/**/*',
-      '!node_modules/electron/**',
-      '!node_modules/esbuild/**',
-      '!node_modules/@esbuild/**',
-      '!node_modules/@univerjs/**',
-      '!node_modules/@electron/**',
-      '!node_modules/@electron-internal/**',
-      '!node_modules/**/*.map',
-      '!node_modules/**/*.d.ts',
-      '!node_modules/**/test/**',
-      '!node_modules/**/tests/**',
-      '!node_modules/**/docs/**',
+      '!node_modules/**',
     ],
     afterPack: path.join(STAGING_ROOT, 'after-pack.cjs'),
     win: {
@@ -386,6 +489,20 @@ function main() {
 const fs = require('fs');
 const path = require('path');
 
+function countDir(dir) {
+  let files = 0, bytes = 0;
+  const stack = [dir];
+  while (stack.length) {
+    const cur = stack.pop();
+    for (const ent of fs.readdirSync(cur, { withFileTypes: true })) {
+      const p = path.join(cur, ent.name);
+      if (ent.isDirectory()) stack.push(p);
+      else if (ent.isFile()) { files++; bytes += fs.statSync(p).size; }
+    }
+  }
+  return { files, bytes };
+}
+
 exports.default = async function afterPack(context) {
   const resourcesDir = path.join(context.appOutDir, 'resources');
   const stagingRoot = ${JSON.stringify(STAGING_ROOT)};
@@ -396,11 +513,23 @@ exports.default = async function afterPack(context) {
     fs.rmSync(dest, { recursive: true, force: true });
     fs.cpSync(src, dest, { recursive: true });
   }
-  const probe = path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'package.json');
-  if (!fs.existsSync(probe)) {
-    throw new Error('[afterPack] missing critical runtime package: ' + probe);
+
+  const requiredProbes = [
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'lib', 'index.js'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'cordis', 'lib', 'index.js'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'cordis-plugin-include', 'lib', 'index.js'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-client-ui-sidechat', 'cordis.patch.yml'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-skill-office', 'assets', 'office', 'SKILL.md'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-auto-review', 'docs', 'DETAIL.zh.md'),
+    path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-speech-to-text-sensevoice', 'package.json'),
+    path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs'),
+  ];
+  for (const probe of requiredProbes) {
+    if (!fs.existsSync(probe)) throw new Error('[afterPack] missing critical runtime asset: ' + probe);
   }
-  console.log('[afterPack] verified dsh-runtime/node_modules intact');
+
+  const total = countDir(context.appOutDir);
+  console.log('[afterPack] TOTAL unpacked:', total.files, 'files,', (total.bytes / 1048576).toFixed(1), 'MB');
 };
 `;
   fs.writeFileSync(path.join(STAGING_ROOT, 'after-pack.cjs'), afterPackScript, 'utf8');

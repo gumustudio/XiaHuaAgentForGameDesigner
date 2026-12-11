@@ -190,16 +190,24 @@ export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInf
     join(mainRoot, 'deepseek-harness', 'package.json'),
   ].filter(Boolean)
 
-  const appVersion = readPackageJsonField(desktopPkg, (p) => p?.version) || '1.0.0'
-  const electronVersion = stripVersionPrefix(
-    readPackageJsonField(desktopPkg, (p) => p?.devDependencies?.electron || p?.dependencies?.electron),
-  ) || (process.versions?.electron || 'unknown')
-  const univerVersion = stripVersionPrefix(
-    readPackageJsonField(desktopPkg, (p) => p?.dependencies?.['@univerjs/presets']),
-  ) || 'unknown'
-  const exceljsVersion = stripVersionPrefix(
-    readPackageJsonField(desktopPkg, (p) => p?.dependencies?.exceljs),
-  ) || 'unknown'
+  const appVersion = stripVersionPrefix(process.env.XIAHUA_APP_VERSION)
+    || readPackageJsonField(desktopPkg, (p) => p?.version)
+    || '1.0.1'
+  const electronVersion = stripVersionPrefix(process.env.XIAHUA_ELECTRON_VERSION)
+    || stripVersionPrefix(
+      readPackageJsonField(desktopPkg, (p) => p?.devDependencies?.electron || p?.dependencies?.electron),
+    )
+    || (process.versions?.electron || 'unknown')
+  const univerVersion = stripVersionPrefix(process.env.XIAHUA_UNIVER_VERSION)
+    || stripVersionPrefix(
+      readPackageJsonField(desktopPkg, (p) => p?.dependencies?.['@univerjs/presets']),
+    )
+    || 'unknown'
+  const exceljsVersion = stripVersionPrefix(process.env.XIAHUA_EXCELJS_VERSION)
+    || stripVersionPrefix(
+      readPackageJsonField(desktopPkg, (p) => p?.dependencies?.exceljs),
+    )
+    || 'unknown'
   let dshVersion = 'unknown'
   for (const cand of dshPkgCandidates) {
     const v = readPackageJsonField(cand, (p) => p?.version)

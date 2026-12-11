@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.0.0-111827?style=flat-square" alt="Release v1.0.0" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.0.1-111827?style=flat-square" alt="Release v1.0.1" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20(MIT)-2563EB?style=flat-square" alt="DeepSeek Harness" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
@@ -97,7 +97,7 @@ flowchart LR
 
 ### 方法 1：Windows インストーラーで導入（推奨）
 
-1. [**Releases ページ**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) から `XiaHua-1.0.0-Setup-win-x64.exe` をダウンロードします。
+1. [**Releases ページ**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) から最新の Windows インストーラー（例：`XiaHua-1.0.1-Setup-win-x64.exe`）をダウンロードします。
 2. インストーラーを実行して起動します（**Node.js や Git の事前導入は不要**）。
 3. 左下の **「設定 → モデル」** でお使いの LLM API キーを設定し、**「設定 → ゲームプロジェクト」** でマスターデータのフォルダを指定すればすぐ使い始められます。
 
