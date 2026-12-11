@@ -1,12 +1,15 @@
 {
-  "name": "xiahua-desktop-v2",
-  "version": "2.0.0-m0.1",
-  "description": "虾滑 V2 Electron 桌面壳（还原虾滑界面结构，主会话集成 DeepSeek Harness）",
+  "name": "xiahua-desktop",
+  "version": "1.0.0",
+  "author": "gumustudio",
+  "description": "虾滑（XiaHua）— 面向游戏策划的 AI Agent 桌面工作台",
   "private": true,
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "build:tables": "node scripts/build-tables-editor.mjs",
+    "dist:win": "node scripts/package-win.mjs",
+    "dist:win:dir": "node scripts/package-win.mjs --dir",
     "postinstall": "node scripts/build-tables-editor.mjs"
   },
   "devDependencies": {

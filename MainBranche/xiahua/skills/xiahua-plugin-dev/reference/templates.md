@@ -168,11 +168,11 @@ window.__ModuleLoader__.load({
 ## 5. `MainBranche/xiahua/cordis.patch.yml` 挂载位置
 
 ```yaml
-# 顶层 - insert: 下挂载宿主服务（含 ./client 自动加载）
+# 顶层 - insert: 下挂载宿主服务（含 ./client 自动加载；__XIAHUA_PLUGINS__ 会在启动时自动展开为真实路径）
 - id: xiahua-demo
-  name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-demo/index.ts'
+  name: '__XIAHUA_PLUGINS__/xiahua-demo/index.ts'
 
 # preset-xiahua-designer -> config.plugins 下挂载 AI 工具（隔离到虾滑策划模式）
 - id: xiahua-demo-tools
-  name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-demo/tools.ts'
+  name: '__XIAHUA_PLUGINS__/xiahua-demo/tools.ts'
 ```

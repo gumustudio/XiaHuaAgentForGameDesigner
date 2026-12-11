@@ -172,26 +172,45 @@ function stripVersionPrefix(raw: string): string {
 
 export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInfo {
   const mainRoot = resolveMainRoot()
-  const desktopPkg = join(mainRoot, 'xiahua-desktop', 'package.json')
-  const dshCliPkg = join(mainRoot, 'deepseek-harness', 'apps', 'cli', 'package.json')
-  const dshRootPkg = join(mainRoot, 'deepseek-harness', 'package.json')
+  const envAppRoot = cleanString(process.env.XIAHUA_APP_ROOT)
+  const envDshDir = cleanString(process.env.XIAHUA_DSH_DIR)
 
-  const appVersion = readPackageJsonField(desktopPkg, (p) => p?.version) || '2.0.0'
+  const desktopPkgCandidates = [
+    envAppRoot ? join(envAppRoot, 'package.json') : '',
+    join(mainRoot, 'xiahua-desktop', 'package.json'),
+    join(mainRoot, 'app', 'package.json'),
+  ].filter(Boolean)
+  const desktopPkg = desktopPkgCandidates.find((p) => existsSync(p)) || join(mainRoot, 'xiahua-desktop', 'package.json')
+
+  const dshPkgCandidates = [
+    envDshDir ? join(envDshDir, 'package.json') : '',
+    envDshDir ? join(envDshDir, 'apps', 'cli', 'package.json') : '',
+    join(mainRoot, 'dsh-runtime', 'package.json'),
+    join(mainRoot, 'deepseek-harness', 'apps', 'cli', 'package.json'),
+    join(mainRoot, 'deepseek-harness', 'package.json'),
+  ].filter(Boolean)
+
+  const appVersion = readPackageJsonField(desktopPkg, (p) => p?.version) || '1.0.0'
   const electronVersion = stripVersionPrefix(
     readPackageJsonField(desktopPkg, (p) => p?.devDependencies?.electron || p?.dependencies?.electron),
-  ) || 'unknown'
+  ) || (process.versions?.electron || 'unknown')
   const univerVersion = stripVersionPrefix(
     readPackageJsonField(desktopPkg, (p) => p?.dependencies?.['@univerjs/presets']),
   ) || 'unknown'
   const exceljsVersion = stripVersionPrefix(
     readPackageJsonField(desktopPkg, (p) => p?.dependencies?.exceljs),
   ) || 'unknown'
-  const dshVersion = readPackageJsonField(dshCliPkg, (p) => p?.version)
-    || readPackageJsonField(dshRootPkg, (p) => p?.version)
-    || 'unknown'
+  let dshVersion = 'unknown'
+  for (const cand of dshPkgCandidates) {
+    const v = readPackageJsonField(cand, (p) => p?.version)
+    if (v) {
+      dshVersion = v
+      break
+    }
+  }
 
   return {
-    appName: '虾滑（XiaHua V2）',
+    appName: '虾滑（XiaHua）',
     appVersion,
     dshVersion,
     electronVersion,

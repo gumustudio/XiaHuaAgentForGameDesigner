@@ -9,7 +9,9 @@ $MainRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 $EnvFile = Join-Path $MainRoot '.env'
 $DshDir = Join-Path $MainRoot 'deepseek-harness'
 $PathsScript = Join-Path $MainRoot 'xiahua\scripts\xiahua-paths.cjs'
-$PatchFile = Join-Path $MainRoot 'xiahua\cordis.patch.yml'
+$RuntimePatchScript = Join-Path $MainRoot 'xiahua\scripts\runtime-patch.cjs'
+$PatchTemplate = Join-Path $MainRoot 'xiahua\cordis.patch.yml'
+$XiaHuaDir = Join-Path $MainRoot 'xiahua'
 
 # 1. 加载本地 .env（密钥与配置与代码隔离）
 if (Test-Path $EnvFile) {
@@ -48,6 +50,10 @@ $CompileCacheDir = if ($pathsInfo.paths) { $pathsInfo.paths.compileCacheDir } el
 $env:XIAHUA_DATA_DIR = $XiaHuaDataDir
 $env:DSH_HOME = $DshHome
 $env:NODE_COMPILE_CACHE = $CompileCacheDir
+$env:XIAHUA_DSH_DIR = $DshDir
+$env:XIAHUA_APP_ROOT = Join-Path $MainRoot 'xiahua-desktop'
+
+$PatchFile = (& node.exe $RuntimePatchScript --template $PatchTemplate --xiahua-dir $XiaHuaDir --output-dir $XiaHuaDataDir).Trim()
 
 $BootstrapScript = Join-Path $MainRoot 'xiahua\scripts\bootstrap-profile.cjs'
 if (Test-Path $BootstrapScript) {
@@ -59,10 +65,10 @@ if (-not (Test-Path $PnpmCmd)) {
   throw "未找到 $PnpmCmd，请先在 deepseek-harness 目录下执行 pnpm install 与 pnpm run build:artifacts。"
 }
 
-Write-Host "[XiaHua V2] DATA_DIR = $XiaHuaDataDir"
-Write-Host "[XiaHua V2] DSH_HOME = $DshHome"
-Write-Host "[XiaHua V2] Patch    = $PatchFile"
-Write-Host "[XiaHua V2] Web URL  = http://127.0.0.1:$Port"
+Write-Host "[XiaHua] DATA_DIR = $XiaHuaDataDir"
+Write-Host "[XiaHua] DSH_HOME = $DshHome"
+Write-Host "[XiaHua] Patch    = $PatchFile"
+Write-Host "[XiaHua] Web URL  = http://127.0.0.1:$Port"
 
 Push-Location $DshDir
 try {

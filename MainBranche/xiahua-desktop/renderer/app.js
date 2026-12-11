@@ -49,8 +49,8 @@
   let currentMode = 'chat';
   let currentDshState = { status: 'starting', url: '', port: 0, error: '', logs: [] };
   let appMeta = {
-    version: '2.0.0-m0.2',
-    milestone: 'M0.5 · DeepSeek Harness 原生融合（含右侧表格树插件）',
+    version: '1.0.0',
+    milestone: 'XiaHua Desktop',
     mainRoot: '',
     dshHome: '',
     patchFile: '',

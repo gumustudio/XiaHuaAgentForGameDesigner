@@ -1230,8 +1230,9 @@ window.__ModuleLoader__.load({
             )
           })(),
 
-          // ── 分组 3：从老版虾滑导入数据（默认折叠为单行，按需展开勾选） ──
-          h(
+          // ── 分组 3：历史配置迁移（仅在本机实际检测到历史配置目录时显示，全新用户界面保持零干扰） ──
+          legacyInfo?.detected
+            ? h(
             'div',
             { className: 'xhs-group', 'data-testid': 'xiahua-legacy-import-card' },
             h(
@@ -1258,19 +1259,15 @@ window.__ModuleLoader__.load({
                   h(
                     'div',
                     { className: 'xhs-label-line' },
-                    h('span', { className: 'xhs-row-label' }, '从老版虾滑导入数据'),
+                    h('span', { className: 'xhs-row-label' }, '导入历史本地配置'),
                     h(InfoTip, {
-                      text: `只读检测 ${legacyInfo?.legacyDir || '%APPDATA%\\xiahua-excel-lite'}，绝不修改或删除老版文件；导入时自动剔除废弃项目耦合字段。`,
+                      text: `只读检测 ${legacyInfo.legacyDir}，绝不修改或删除原目录文件；仅导入通用目录与偏好设置。`,
                     }),
                   ),
                   h(
                     'div',
                     { className: 'xhs-row-meta' },
-                    !snap.legacy?.loaded
-                      ? '正在只读检测老版虾滑配置目录…'
-                      : legacyInfo?.detected
-                        ? `已检测到老版目录 · ${legacyInfo.profiles?.count || 0} 套环境 · ${legacyInfo.skills?.count || 0} 个技能`
-                        : '未在本机检测到老版目录（xiahua-excel-lite）',
+                    `已检测到历史配置 · ${legacyInfo.profiles?.count || 0} 套环境 · ${legacyInfo.skills?.count || 0} 个技能`,
                   ),
                 ),
                 h(ChevronIcon, { expanded: showLegacyPanel }),
@@ -1420,7 +1417,8 @@ window.__ModuleLoader__.load({
                 )
                 : null,
             ),
-          ),
+          )
+            : null,
         )
       }
     }

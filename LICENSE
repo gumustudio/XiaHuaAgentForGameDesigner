@@ -46,9 +46,8 @@ Copyright (c) 2026 gumustudio. All Rights Reserved.
 四、商业授权获取方式
 如需将本软件用于上述任何商业场景（包括游戏工作室/公司团队内部部署、商业项目生产使用、
 二次开发闭源商用、定制化技术支持等），请先联系版权方协商并获取正式书面商业授权：
-- GitHub 主页 / Issue 通道：https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues
-- 商务邮箱（待作者补充）：<请替换为您的商务邮箱>
-- 微信联系（待作者补充）：<请替换为您的微信号或二维码说明>
+- GitHub 商业授权咨询通道：https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md
+- 项目主页：https://github.com/gumustudio/XiaHuaAgentForGameDesigner
 
 五、第三方开源组件声明（不改变上游协议）
 本协议仅适用于本仓库中由 `gumustudio` 原创的虾滑代码与配置（如 `MainBranche/xiahua/`、
@@ -119,9 +118,8 @@ you agree to the following terms:
    For commercial licensing (studio/enterprise deployment, commercial game
    production use, closed-source derivatives, or custom support), please
    negotiate and obtain a commercial license from `gumustudio`:
-   - GitHub Issues: https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues
-   - Commercial Email (TBD by author): <replace-with-your-email>
-   - WeChat (TBD by author): <replace-with-your-wechat>
+   - Commercial Inquiry Channel: https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md
+   - Project Homepage: https://github.com/gumustudio/XiaHuaAgentForGameDesigner
 
 5. Third-Party Open-Source Components
    This License governs only the original works created by `gumustudio` in this

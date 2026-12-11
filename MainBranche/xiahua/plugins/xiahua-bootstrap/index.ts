@@ -1,20 +1,18 @@
 /**
- * XiaHua V2 — M0 最小验证插件（xiahua-bootstrap）
+ * XiaHua — 运行时健康自检插件（xiahua-bootstrap）
  *
- * 目的：
- * 1. 验证外部独立目录下的插件可通过 cordis.patch.yml 干净挂载进 deepseek-harness
- * 2. 保持 dsh 原始对话循环与系统提示词纯净，只提供一个最小只读自检工具 `xiahua_status`
+ * 提供轻量只读自检工具 `xiahua_status`，用于确认虾滑核心运行时与插件挂载状态。
  */
 
 export const name = 'xiahua-bootstrap'
 export const inject = ['tools']
 
 export function apply(ctx: any) {
-  console.log('[XiaHua V2] xiahua-bootstrap plugin loaded (M0)')
+  console.log('[XiaHua] xiahua-bootstrap plugin loaded')
 
   ctx.tools.register({
     name: 'xiahua_status',
-    description: '返回虾滑 V2（基于 DeepSeek Harness）的当前迁移里程碑与插件挂载状态，用于 M0 链路验证。',
+    description: '返回虾滑（基于 DeepSeek Harness）的当前版本与插件挂载状态，用于运行时健康自检。',
     parameters: {
       type: 'object',
       properties: {},
@@ -29,8 +27,8 @@ export function apply(ctx: any) {
     },
     async execute() {
       return JSON.stringify({
-        product: 'XiaHuaForGameDesigner V2',
-        milestone: 'M0 - Minimal DeepSeek Harness Bootstrap',
+        product: 'XiaHuaAgentForGameDesigner',
+        version: '1.0.0',
         baseRuntime: 'deepseek-harness (Cordis)',
         pluginMounted: 'xiahua-bootstrap',
         timestamp: new Date().toISOString(),

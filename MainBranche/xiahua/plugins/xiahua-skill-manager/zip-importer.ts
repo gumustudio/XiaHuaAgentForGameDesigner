@@ -1,5 +1,5 @@
 /**
- * 虾滑 V2 零依赖安全 ZIP 解压器（基于 Node 内置 node:zlib，参考 V1 skills-importer.ts）。
+ * 虾滑零依赖安全 ZIP 解压器（基于 Node 内置 node:zlib）。
  *
  * 安全防护：
  * 1. 防路径穿越：拒绝 `..`、绝对路径、盘符、NUL 字节，逐条校验落盘目标严格位于临时解压根目录内；

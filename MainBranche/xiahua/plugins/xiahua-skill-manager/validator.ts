@@ -1,5 +1,5 @@
 /**
- * 虾滑 V2 技能格式与安全校验器（参考 V1 skills-validator.ts 并对齐 DSH ctx.skills 命名契约）。
+ * 虾滑技能格式与安全校验器（对齐 DSH ctx.skills 命名契约）。
  *
  * 职责：
  * 1. 解析 SKILL.md YAML frontmatter 与正文内容；

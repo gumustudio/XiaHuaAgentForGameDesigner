@@ -191,8 +191,12 @@ function ensureLocalWorkspaceBundleLinks(profileDir, pkg, dshDir) {
   let dirty = false;
   for (const [pkgName, relParts] of Object.entries(LOCAL_WORKSPACE_BUNDLE_PATHS)) {
     if (!pkg.dsh?.profile?.bundles?.includes(pkgName)) continue;
-    const targetDir = path.join(dshDir, ...relParts);
-    if (!fs.existsSync(path.join(targetDir, 'package.json'))) continue;
+    const candidates = [
+      path.join(dshDir, ...relParts),
+      path.join(dshDir, 'node_modules', ...pkgName.split('/')),
+    ];
+    const targetDir = candidates.find((cand) => fs.existsSync(path.join(cand, 'package.json')));
+    if (!targetDir) continue;
 
     const normalizedLink = `link:${targetDir.replace(/\\/g, '/')}`;
     if (pkg.dependencies[pkgName] !== normalizedLink) {
@@ -201,7 +205,19 @@ function ensureLocalWorkspaceBundleLinks(profileDir, pkg, dshDir) {
     }
 
     const linkLocation = path.join(profileDir, 'node_modules', ...pkgName.split('/'));
-    if (!fs.existsSync(linkLocation)) {
+    let needsLink = true;
+    if (fs.existsSync(linkLocation)) {
+      try {
+        if (fs.realpathSync(linkLocation).toLowerCase() === fs.realpathSync(targetDir).toLowerCase()) {
+          needsLink = false;
+        } else {
+          fs.rmSync(linkLocation, { recursive: true, force: true });
+        }
+      } catch {
+        try { fs.rmSync(linkLocation, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    }
+    if (needsLink) {
       try {
         fs.mkdirSync(path.dirname(linkLocation), { recursive: true });
         fs.symlinkSync(targetDir, linkLocation, process.platform === 'win32' ? 'junction' : 'dir');

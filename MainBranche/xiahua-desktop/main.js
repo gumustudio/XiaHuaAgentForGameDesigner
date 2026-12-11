@@ -5,22 +5,35 @@ const net = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { registerTablesIpc } = require('./tables-backend/ipc-register');
-const { ensureWebProfileSeeded } = require('../xiahua/scripts/bootstrap-profile.cjs');
+
+const PROCESS_STARTED_AT = Date.now();
+const DESKTOP_ROOT = __dirname;
+const IS_PACKAGED = app.isPackaged;
+const MAIN_ROOT = IS_PACKAGED ? process.resourcesPath : path.resolve(DESKTOP_ROOT, '..');
+const XIAHUA_DIR = path.join(MAIN_ROOT, 'xiahua');
+const DSH_DIR = IS_PACKAGED
+  ? path.join(process.resourcesPath, 'dsh-runtime')
+  : path.join(MAIN_ROOT, 'deepseek-harness');
+const PATCH_TEMPLATE = path.join(XIAHUA_DIR, 'cordis.patch.yml');
+const APP_PKG = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
+  } catch {
+    return {};
+  }
+})();
+const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.0.0';
+
+const { ensureWebProfileSeeded } = require(path.join(XIAHUA_DIR, 'scripts', 'bootstrap-profile.cjs'));
+const { materializeRuntimePatch } = require(path.join(XIAHUA_DIR, 'scripts', 'runtime-patch.cjs'));
 const {
   resolveXiaHuaPaths,
   ensureXiaHuaDataDirs,
   migrateRepoDshHomeIfNeeded,
-} = require('../xiahua/scripts/xiahua-paths.cjs');
-
-const PROCESS_STARTED_AT = Date.now();
-const DESKTOP_ROOT = __dirname;
-const MAIN_ROOT = path.resolve(DESKTOP_ROOT, '..');
-const DSH_DIR = path.join(MAIN_ROOT, 'deepseek-harness');
-const PATCH_FILE = path.join(MAIN_ROOT, 'xiahua', 'cordis.patch.yml');
-const ENV_FILE = path.join(MAIN_ROOT, '.env');
+} = require(path.join(XIAHUA_DIR, 'scripts', 'xiahua-paths.cjs'));
 
 // 统一将 Electron userData 与全部虾滑用户可写数据固定收拢到 %APPDATA%\XiaHua
-// （支持 XIAHUA_USER_DATA_DIR / XIAHUA_DATA_DIR 覆盖以便自动化冒烟隔离，严禁与老版 xiahua-excel-lite 共用）
+// （支持 XIAHUA_USER_DATA_DIR / XIAHUA_DATA_DIR 覆盖以便自动化冒烟隔离）
 const RESOLVED_USER_DATA_DIR = path.resolve(
   (process.env.XIAHUA_USER_DATA_DIR || '').trim()
   || (process.env.XIAHUA_DATA_DIR || '').trim()
@@ -32,11 +45,14 @@ const XIAHUA_PATHS = resolveXiaHuaPaths({
 });
 app.setPath('userData', XIAHUA_PATHS.dataDir);
 ensureXiaHuaDataDirs(XIAHUA_PATHS);
-const REPO_MIGRATION_RESULT = migrateRepoDshHomeIfNeeded(MAIN_ROOT, XIAHUA_PATHS);
+const REPO_MIGRATION_RESULT = IS_PACKAGED
+  ? { migrated: false, migratedItems: [] }
+  : migrateRepoDshHomeIfNeeded(MAIN_ROOT, XIAHUA_PATHS);
 
 const XIAHUA_DATA_DIR = XIAHUA_PATHS.dataDir;
 const DSH_HOME = XIAHUA_PATHS.dshHome;
 const NODE_COMPILE_CACHE_DIR = XIAHUA_PATHS.compileCacheDir;
+const ENV_FILE = IS_PACKAGED ? path.join(XIAHUA_DATA_DIR, '.env') : path.join(MAIN_ROOT, '.env');
 
 function parseArgValue(flag) {
   const idx = process.argv.indexOf(flag);
@@ -208,11 +224,11 @@ function resolveTrayIcon() {
 function createTray() {
   if (SMOKE_VERIFY_PATH || tray) return;
   tray = new Tray(resolveTrayIcon());
-  tray.setToolTip('虾滑 V2 · 游戏策划工作台');
+  tray.setToolTip('虾滑 · 游戏策划 AI 工作台');
 
   const menu = Menu.buildFromTemplate([
     {
-      label: '打开虾滑 V2',
+      label: '打开虾滑',
       click: () => showMainWindow(),
     },
     {
@@ -283,28 +299,54 @@ async function startManagedDsh() {
     pushDshLog(`[XiaHua Desktop] Profile seed warning: ${err instanceof Error ? err.message : String(err)}`);
   }
 
+  let runtimePatchPath = '';
+  try {
+    runtimePatchPath = materializeRuntimePatch({
+      templatePath: PATCH_TEMPLATE,
+      xiahuaDir: XIAHUA_DIR,
+      outputDir: XIAHUA_DATA_DIR,
+    });
+  } catch (err) {
+    updateDshState({
+      status: 'error',
+      error: `生成运行时插件配置失败: ${err instanceof Error ? err.message : String(err)}`,
+    });
+    return;
+  }
+
   const fileEnv = loadEnvFile(ENV_FILE);
   const preferred = Number(fileEnv.XIAHUA_DESKTOP_PORT || 3081);
   const port = await findAvailablePort(Number.isFinite(preferred) && preferred > 0 ? preferred : 3081);
 
+  const bundledNodeBin = path.join(process.resourcesPath, 'runtime', process.platform === 'win32' ? 'node.exe' : 'node');
+  const useBundledNode = IS_PACKAGED && fs.existsSync(bundledNodeBin);
   const env = {
     ...process.env,
     ...fileEnv,
     XIAHUA_DATA_DIR,
     DSH_HOME,
+    XIAHUA_ROOT: XIAHUA_DIR,
+    XIAHUA_DSH_DIR: DSH_DIR,
+    XIAHUA_APP_ROOT: DESKTOP_ROOT,
     // 启用 Node 24 原生 V8 字节码编译缓存，二次及后续冷启动大幅提速
     NODE_COMPILE_CACHE: NODE_COMPILE_CACHE_DIR,
   };
 
-  // 优先直接运行预编译产物 apps/cli/lib/bin.js（彻底跳过 tsx/esm 即时编译与 esbuild 进程开销）
-  const prebuiltEntry = path.join(DSH_DIR, 'apps', 'cli', 'lib', 'bin.js');
-  const usePrebuilt = fs.existsSync(prebuiltEntry);
-  const bootMode = usePrebuilt ? 'prebuilt' : 'tsx-dev';
+  // 兼容打包态（dsh-runtime/lib/bin.js）与源码开发态（deepseek-harness/apps/cli/lib/bin.js）
+  const packagedEntry = path.join(DSH_DIR, 'lib', 'bin.js');
+  const devPrebuiltEntry = path.join(DSH_DIR, 'apps', 'cli', 'lib', 'bin.js');
+  const usePackagedEntry = fs.existsSync(packagedEntry);
+  const useDevPrebuilt = !usePackagedEntry && fs.existsSync(devPrebuiltEntry);
+  const bootMode = usePackagedEntry ? 'bundled' : useDevPrebuilt ? 'prebuilt' : 'tsx-dev';
 
-  const nodeBin = process.platform === 'win32' ? 'node.exe' : 'node';
-  const entryArgs = usePrebuilt
-    ? ['apps/cli/lib/bin.js']
-    : ['--import', 'tsx/esm', 'apps/cli/src/bin.ts'];
+  const nodeBin = useBundledNode
+    ? bundledNodeBin
+    : (process.platform === 'win32' ? 'node.exe' : 'node');
+  const entryArgs = usePackagedEntry
+    ? ['lib/bin.js']
+    : useDevPrebuilt
+      ? ['apps/cli/lib/bin.js']
+      : ['--import', 'tsx/esm', 'apps/cli/src/bin.ts'];
 
   const args = [
     '--heapsnapshot-near-heap-limit=1',
@@ -312,7 +354,7 @@ async function startManagedDsh() {
     ...entryArgs,
     'web',
     '--patch',
-    PATCH_FILE,
+    runtimePatchPath,
     '--port',
     String(port),
     '--no-open',
@@ -385,7 +427,7 @@ function createWindow() {
     height: 900,
     minWidth: 1080,
     minHeight: 680,
-    title: '虾滑 V2 · XiaHuaForGameDesigner',
+    title: '虾滑 · 游戏策划 AI 工作台',
     backgroundColor: '#f9fafb',
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     autoHideMenuBar: true,
@@ -421,7 +463,7 @@ function createWindow() {
         hasShownTrayHint = true;
         try {
           tray.displayBalloon({
-            title: '虾滑 V2 已收起至系统托盘',
+            title: '虾滑已收起至系统托盘',
             content: '本地 AI 引擎继续在后台保活，点击托盘图标可秒开；右键托盘可彻底退出。',
             noSound: true,
           });
@@ -464,13 +506,13 @@ ipcMain.handle('xiahua:quit-app', () => {
 });
 
 ipcMain.handle('xiahua:get-meta', () => ({
-  version: '2.0.0-m1.0',
-  milestone: 'M1 · Univer 官方开源独立表格工作台（只看自己 / 最近打开 / 磁盘感知）',
+  version: APP_VERSION,
+  milestone: 'XiaHua Desktop',
   mainRoot: MAIN_ROOT,
   dataDir: XIAHUA_DATA_DIR,
   dshHome: DSH_HOME,
   tablesCacheDir: XIAHUA_PATHS.tablesCacheDir,
-  patchFile: PATCH_FILE,
+  patchFile: PATCH_TEMPLATE,
   defaultModel: 'zai-coding-cn / glm-5.3-flash',
   webviewPreloadUrl: pathToFileURL(path.join(DESKTOP_ROOT, 'webview-preload.js')).href,
   smokeOpenTables: SMOKE_OPEN_TABLES,

@@ -342,7 +342,7 @@ window.__ModuleLoader__.load({
             'div',
             { className: 'xha-title-row' },
             h('h2', { className: 'xha-title' }, '虾滑'),
-            h('span', { className: 'xha-version', 'data-testid': 'xha-app-version' }, `v${runtime.appVersion || '2.0.0'}`),
+            h('span', { className: 'xha-version', 'data-testid': 'xha-app-version' }, `v${runtime.appVersion || '1.0.0'}`),
           ),
           h('p', { className: 'xha-subtitle' }, '面向游戏策划的 AI Agent 工作台'),
           h(

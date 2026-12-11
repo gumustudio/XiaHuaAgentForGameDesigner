@@ -1,4 +1,4 @@
-XiaHuaAgentForGameDesigner（虾滑 V2）— 第三方开源组件声明（NOTICE）
+XiaHuaAgentForGameDesigner（虾滑）— 第三方开源组件声明（NOTICE）
 ===================================================================
 
 Copyright (c) 2026 gumustudio
@@ -17,15 +17,15 @@ Copyright (c) 2026 gumustudio
 2. Univer (`@univerjs/presets`, `@univerjs/preset-sheets-core`, `@univerjs/preset-sheets-filter`)
    - 项目主页：https://github.com/dream-num/univer
    - 开源协议：Apache-2.0 License
-   - 用途：虾滑 V2 独立表格工作台（仅使用纯开源 Preset，未包含商业 Pro 组件）。
+   - 用途：虾滑独立表格工作台（仅使用纯开源 Preset，未包含商业 Pro 组件）。
 
 3. React Flow (`@xyflow/react`) & Dagre (`@dagrejs/dagre`)
    - 项目主页：https://github.com/xyflow/xyflow / https://github.com/dagrejs/dagre
    - 开源协议：MIT License
-   - 用途：虾滑 V2 通用策划流程图与状态机设计插件（`xiahua-flowchart`）。
+   - 用途：虾滑通用策划流程图与状态机设计插件（`xiahua-flowchart`）。
 
 4. Electron (`electron`) & SheetJS / ExcelJS 等 Node 侧表格读写开源库
    - 开源协议：各自遵循其官方开源协议（MIT / Apache-2.0 等）。
 
-5. 可选预置社区插件（运行态安装于本地 `.dsh-home/profiles/web/`，不纳入本仓库源码）
+5. 可选预置社区插件（运行态安装于本地 `%APPDATA%\XiaHua\dsh-home\profiles\web\`，不纳入本仓库源码）
    - `dsh-mermaid`、`dsh-smart-charts` 等社区插件遵循其各自作者的开源协议。

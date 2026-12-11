@@ -71,7 +71,7 @@ export function apply(ctx: any): void {
         },
         table: {
           type: 'string',
-          description: '表格文件名或相对路径（如 "Skill_技能表_测试专用.xlsx"）。',
+          description: '表格文件名或相对路径（如 "SkillConfig.xlsx"）。',
         },
         sheet: {
           type: 'string',
@@ -158,7 +158,7 @@ export function apply(ctx: any): void {
       properties: {
         table: {
           type: 'string',
-          description: '目标表格文件名或相对路径（如 "Skill_技能表_测试专用.xlsx"）。',
+          description: '目标表格文件名或相对路径（如 "SkillConfig.xlsx"）。',
         },
         sheet: {
           type: 'string',

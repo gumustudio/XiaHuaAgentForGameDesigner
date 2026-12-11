@@ -20,10 +20,13 @@ let cachedExcelJS: any = null
 export function loadExcelJS(): any {
   if (cachedExcelJS) return cachedExcelJS
 
+  const appRoot = (process.env.XIAHUA_APP_ROOT || '').trim()
   const probeBases = [
+    appRoot ? join(appRoot, 'package.json') : '',
     join(__dirname, 'package.json'),
     join(MAIN_ROOT, 'xiahua-desktop', 'package.json'),
-  ]
+    join(MAIN_ROOT, 'app', 'package.json'),
+  ].filter(Boolean)
 
   for (const base of probeBases) {
     if (!existsSync(base)) continue

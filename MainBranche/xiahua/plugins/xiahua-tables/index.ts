@@ -4,7 +4,7 @@
  * 职责：
  * 1. 直接联动 `ctx.xiahuaSettings`（而非 DSH 会话工作区），扫描用户在「设置 → 游戏项目」中
  *    当前活跃环境（Profile）绑定的「表格文件夹（excelFolder）」内的所有策划表格；
- * 2. 提供带 TTL 缓存的快速目录扫描（参考 V1 file-handlers.ts，手动刷新时立即穿透缓存）；
+ * 2. 提供带 TTL 缓存的快速目录扫描（手动刷新时立即穿透缓存）；
  * 3. 通过 DeepSeek Harness 内置 webServer 注册受鉴权的 /xiahua/tables/* 路由：
  *    - GET  /xiahua/tables?refresh=1  返回当前环境表格目录的全部表格清单；
  *    - POST /xiahua/tables/open       在系统资源管理器打开目录、高亮定位文件或用系统默认程序打开表格。

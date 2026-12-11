@@ -89,7 +89,7 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
   - 边框与圆角对齐 DSH 规范（中性分割线/描边 `0.5px` 或 `1px`，优先复用 DSH 现有圆角尺度）。
 
 ### 第 5 步：挂载到 `MainBranche/xiahua/cordis.patch.yml`
-- 宿主插件（含 `client.js` 与 `ctx.provide` 服务）加到顶层 `- insert:` 列表中，路径使用绝对路径（与现有 `xiahua-*` 条目格式一致）；
+- 宿主插件（含 `client.js` 与 `ctx.provide` 服务）加到顶层 `- insert:` 列表中，路径使用便携占位符 `'__XIAHUA_PLUGINS__/<plugin-name>/index.ts'`（启动时自动展开为当前安装/工作区绝对路径）；
 - 预设工具/上下文插件加到 `preset-xiahua-designer` → `config.plugins` 末尾。
 
 ### 第 6 步：自检、实机验收与本地提交

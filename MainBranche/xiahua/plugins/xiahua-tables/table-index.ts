@@ -425,7 +425,7 @@ export class CrossTableIndexEngine {
   resolveTableFile(store: InMemoryInvertedIndex, tableRef: string): IndexedFileRecord {
     const ref = String(tableRef || '').trim()
     if (!ref) {
-      throw new Error('请提供目标表格名称或相对路径（如 Skill_技能表_测试专用.xlsx）')
+      throw new Error('请提供目标表格名称或相对路径（如 SkillConfig.xlsx）')
     }
     const normRef = ref.replace(/\\/g, '/').toLowerCase()
     const all = [...store.files.values()]

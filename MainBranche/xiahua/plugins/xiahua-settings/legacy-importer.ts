@@ -1,12 +1,11 @@
 /**
- * 老版虾滑（%APPDATA%/xiahua-excel-lite）只读检测与分项安全导入器。
+ * 历史本地配置目录只读检测与分项安全导入器。
  *
  * 安全红线：
- * 1. 对老版目录执行 100% 只读操作，严禁修改、重命名或删除老版目录内任何文件；
- * 2. 导入项目环境与表格偏好时，自动剔除老版废弃或特定项目耦合字段
- *    （如 flowchartFolder、kgsceneIntegration、uePath、ueProjectPath、ueLogPath、aiConfig、browserConfig、mcpServers）；
- * 3. 导入用户自装 Skill 时，自动跳过老版内置 `innerskill`，逐个执行安全与格式校验后再拷入 `<XIAHUA_DATA_DIR>/skills/`；
- * 4. 导入历史长期记忆默认不勾选（防止混入旧项目数据），勾选后去重合并写入 `<XIAHUA_DATA_DIR>/memory/` 对应分类文件。
+ * 1. 对源目录执行 100% 只读操作，严禁修改、重命名或删除源目录内任何文件；
+ * 2. 导入项目环境与表格偏好时，严格采用白名单提取通用目录与视图字段，自动忽略废弃或旧版耦合字段；
+ * 3. 导入用户自装 Skill 时，自动跳过内置目录，逐个执行安全与格式校验后再拷入 `<XIAHUA_DATA_DIR>/skills/`；
+ * 4. 导入历史长期记忆默认不勾选（防止混入无关项目数据），勾选后去重合并写入 `<XIAHUA_DATA_DIR>/memory/` 对应分类文件。
  */
 import { randomUUID } from 'node:crypto'
 import {
@@ -34,7 +33,6 @@ const IGNORED_LEGACY_SKILL_DIRS = new Set([
 
 const STRIPPED_PROJECT_COUPLED_KEYS = [
   'flowchartFolder',
-  'kgsceneIntegration',
   'uePath',
   'ueProjectPath',
   'ueLogPath',
@@ -269,7 +267,7 @@ function parseLegacyMemoryDir(memoryDir: string): { items: LegacyMemoryItem[]; f
       if (!trimmed) continue
       if (trimmed.startsWith('#') || trimmed.startsWith('<!--')) continue
 
-      // 清洗 V1 Memory V2 行锚点：`- [2026-04-19] \`abcd123456\` 文本` -> `- [2026-04-19] 文本`
+      // 清洗历史行内哈希锚点：`- [2026-04-19] \`abcd123456\` 文本` -> `- [2026-04-19] 文本`
       let normalized = trimmed
       const v1Match = trimmed.match(/^-\s+\[(\d{4}-\d{2}-\d{2})\]\s+`[a-f0-9]{8,16}`\s+(.+)$/i)
       if (v1Match) {
@@ -425,7 +423,7 @@ function parseLegacyBundle(pathsInput?: XiaHuaPaths): ParsedLegacyBundle {
           }
         }
 
-        // 3. 解析多项目/分支环境 projectProfiles（自动剔除 flowchartFolder / kgsceneIntegration / uePath 等）
+        // 3. 解析多项目/分支环境 projectProfiles（白名单提取通用目录字段，自动忽略废弃耦合字段）
         const activeLegacyId = cleanString(cfg.activeProjectProfileId)
         const rawProfiles = Array.isArray(cfg.projectProfiles) ? cfg.projectProfiles : []
         const seenPathPairs = new Set<string>()
