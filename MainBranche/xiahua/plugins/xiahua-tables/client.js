@@ -1058,7 +1058,17 @@ window.__ModuleLoader__.load({
               }
             })
             .catch(() => {})
-          return () => { alive = false }
+          const onReverted = (evt) => {
+            if (alive && evt?.detail?.editId === editId) {
+              setReverted(true)
+              setActionMsg('已从备份原样撤回，编辑器将自动刷新')
+            }
+          }
+          window.addEventListener('xiahua:table-edit-reverted', onReverted)
+          return () => {
+            alive = false
+            window.removeEventListener('xiahua:table-edit-reverted', onReverted)
+          }
         }, [editId])
 
         const handleRevert = useCallback(async () => {
@@ -1074,6 +1084,9 @@ window.__ModuleLoader__.load({
             if (res?.ok) {
               setReverted(true)
               setActionMsg('已从备份原样撤回，编辑器将自动刷新')
+              try {
+                window.dispatchEvent(new window.CustomEvent('xiahua:table-edit-reverted', { detail: { editId } }))
+              } catch { /* ignore */ }
               if (controller?.refresh) controller.refresh()
             } else {
               setActionErr(res?.error || '撤回失败')
@@ -1294,6 +1307,403 @@ window.__ModuleLoader__.load({
         )),
         'xiahua-tables: edit diff toolview',
       )
+
+      // 1c. 通道 A：注册 Turn-scoped 事件收集器 + conversation.chat.turnTail 成果区常驻展示
+      // 只要本轮调用过 xiahua_table_edit，回答结束工具过程折叠后，字段级 Diff 卡片与一键撤回依然常驻展示在最终回答下方
+      const tableDiffsTurnDefinition = {
+        kind: 'xiahua-table-diffs',
+        match: (event) => {
+          if (!event || typeof event !== 'object') return null
+          if (event.type === 'turn/start' && event.data && event.data.turn !== undefined) {
+            return { id: String(event.data.turn), role: 'start' }
+          }
+          if (event.type === 'tool/result' && event.surfaceOp === 'append' && event.data && event.data.turn !== undefined) {
+            const metaKind = event.data?.meta?.kind
+            if (metaKind === 'xiahua-table-diff' || metaKind === 'xiahua-table-conflict') {
+              return { id: String(event.data.turn), role: 'update' }
+            }
+          }
+          return null
+        },
+        start: (_context, match) => ({
+          turn: match.event.data.turn,
+          items: [],
+        }),
+        update: (context, match) => {
+          if (match.event.type !== 'tool/result') return context.state
+          const meta = match.event.data?.meta
+          if (!meta || (meta.kind !== 'xiahua-table-diff' && meta.kind !== 'xiahua-table-conflict')) {
+            return context.state
+          }
+          const callId = String(match.event.data?.message?.source?.callId || match.event.seq || '')
+          const dedupeKey = meta.kind === 'xiahua-table-diff' && meta.editId
+            ? `edit:${meta.editId}`
+            : `call:${callId}`
+          const prevItems = Array.isArray(context.state?.items) ? context.state.items : []
+          const idx = prevItems.findIndex((it) => it.dedupeKey === dedupeKey)
+          const entry = { dedupeKey, callId, meta }
+          const nextItems = idx >= 0
+            ? prevItems.map((it, i) => (i === idx ? entry : it))
+            : [...prevItems, entry]
+          return {
+            turn: context.state.turn,
+            items: nextItems,
+          }
+        },
+        buildLocationData: (context, scope, previous) => {
+          if (scope !== 'turn' || !context.state) return null
+          if (
+            previous?.kind === 'turn'
+            && previous.turn === context.state.turn
+            && previous.key === 'xiahua-table-diffs'
+            && previous.value?.items === context.state.items
+          ) {
+            return previous
+          }
+          return {
+            kind: 'turn',
+            turn: context.state.turn,
+            key: 'xiahua-table-diffs',
+            value: { items: context.state.items },
+          }
+        },
+      }
+
+      ctx.inject(['uiConversation'], (convCtx) => {
+        convCtx.effect(() => {
+          if (!convCtx.uiConversation?.events?.register) return undefined
+          return convCtx.uiConversation.events.register(tableDiffsTurnDefinition)
+        }, 'xiahua-tables: turn diffs definition')
+      })
+
+      function TableDiffTurnTail(props) {
+        const rawData = props?.turn?.data?.get?.('xiahua-table-diffs')
+        const items = Array.isArray(rawData?.items) ? rawData.items : []
+        if (items.length === 0) return null
+        return h(
+          'div',
+          { className: 'xht-turn-tail-diffs', 'data-xiahua-turn-tail-diffs': String(items.length) },
+          ...items.map((item) =>
+            h(TableEditDiffCard, {
+              key: item.dedupeKey || item.callId,
+              phase: 'result',
+              block: { meta: item.meta },
+            }),
+          ),
+        )
+      }
+
+      ctx.effect(
+        () => ctx.slots.inject('conversation.chat.turnTail', () => ctx.slots.register(
+          { name: 'conversation.chat.turnTail', id: 'xiahua-tables:turn-tail-diffs' },
+          TableDiffTurnTail,
+        )),
+        'xiahua-tables: turn tail diff cards',
+      )
+
+      // 1d. 通道 B：注册 conversation.chat.markdown.fence（支持 ```xiahua-table-diff 与 ```table-diff）
+      // 让 AI 在输出方案提案、数值版本对比、跨分支查表差异等纯成果回答中，直接渲染同款交互式字段级 Diff 卡片
+      function parseFlexibleDiffJson(rawCode) {
+        const text = String(rawCode || '').trim()
+        if (!text) return null
+        let parsed = null
+        try {
+          parsed = JSON.parse(text)
+        } catch {
+          // 容错：清理尾随逗号后重试一次
+          try {
+            parsed = JSON.parse(text.replace(/,\s*([}\]])/g, '$1'))
+          } catch {
+            return null
+          }
+        }
+        if (!parsed || typeof parsed !== 'object') return null
+        const rawList = Array.isArray(parsed)
+          ? parsed
+          : (Array.isArray(parsed.changes)
+              ? parsed.changes
+              : (Array.isArray(parsed.diffs)
+                  ? parsed.diffs
+                  : (Array.isArray(parsed.rows)
+                      ? parsed.rows
+                      : (Array.isArray(parsed.items) ? parsed.items : null))))
+        if (!rawList || rawList.length === 0) return null
+
+        const obj = Array.isArray(parsed) ? {} : parsed
+        const normalizeOp = (raw) => {
+          const s = String(raw || '').trim().toLowerCase()
+          if (s === 'add' || s === 'insert' || s === 'new' || s === '增' || s === '新增') return 'add'
+          if (s === 'delete' || s === 'remove' || s === 'del' || s === '删' || s === '删除') return 'delete'
+          if (s === 'clone' || s === 'copy' || s === '复' || s === '复制') return 'clone'
+          return 'update'
+        }
+
+        const changes = rawList
+          .filter((item) => item && typeof item === 'object')
+          .map((item) => {
+            const rowRaw = item.row ?? item.rowNum ?? item.line ?? ''
+            const row = rowRaw === '' ? '' : String(rowRaw).replace(/^R/i, '')
+            const primaryKey = String(item.primaryKey ?? item.id ?? item.key ?? item.target ?? '').trim()
+            const colLabel = String(item.colLabel ?? item.label ?? item.field ?? item.column ?? item.col ?? '').trim()
+            const colKey = String(item.colKey ?? item.fieldKey ?? item.keyName ?? '').trim()
+            const colLetter = String(item.colLetter ?? item.letter ?? '').trim()
+            const oldValRaw = item.oldValue ?? item.old ?? item.before ?? item.from ?? ''
+            const newValRaw = item.newValue ?? item.new ?? item.after ?? item.to ?? ''
+            const delta = String(item.delta ?? item.diff ?? item.note ?? '').trim()
+            return {
+              op: normalizeOp(item.op ?? item.type ?? item.action),
+              row,
+              primaryKey,
+              colLabel: colLabel || colKey || '字段',
+              colKey,
+              colLetter,
+              oldValue: oldValRaw === null || oldValRaw === undefined ? '' : String(oldValRaw),
+              newValue: newValRaw === null || newValRaw === undefined ? '' : String(newValRaw),
+              delta,
+            }
+          })
+        if (changes.length === 0) return null
+
+        const distinctRows = new Set(changes.map((c, idx) => c.row || c.primaryKey || `i-${idx}`))
+        const modeRaw = String(obj.mode || '').trim().toLowerCase()
+        const mode = ['proposal', 'compare', 'preview', 'applied'].includes(modeRaw)
+          ? modeRaw
+          : (obj.editId ? 'applied' : 'proposal')
+        const defaultBadges = {
+          proposal: '改表提案 · 未写盘',
+          compare: '数值差异对比',
+          preview: '变更预览',
+          applied: '已安全写盘',
+        }
+        const tableName = String(obj.fileName || obj.table || obj.file || obj.title || '表格字段 Diff 对比').trim()
+        const relPath = String(obj.relPath || (/\.(xlsx|xlsm|csv|tsv)$/i.test(tableName) ? tableName : '')).trim()
+        return {
+          fileName: tableName,
+          relPath,
+          filePath: String(obj.filePath || '').trim(),
+          sheet: String(obj.sheet || obj.sheetName || '').trim(),
+          mode,
+          badge: String(obj.badge || defaultBadges[mode] || '变更对比').trim(),
+          summary: String(obj.summary || obj.description || obj.note || '').trim(),
+          editId: String(obj.editId || '').trim(),
+          affectedRowCount: Number(obj.affectedRowCount || distinctRows.size),
+          totalCellChanges: Number(obj.totalCellChanges || changes.length),
+          changes,
+        }
+      }
+
+      async function resolveAndOpenTableByHint(filePath, fileName, relPath) {
+        if (filePath) {
+          openDiffFileInEditor(filePath, fileName, relPath)
+          return true
+        }
+        const targetHint = String(relPath || fileName || '').trim().toLowerCase()
+        if (!targetHint) return false
+        try {
+          const data = await apiFetch('')
+          const files = Array.isArray(data?.files) ? data.files : []
+          const exact = files.find((f) =>
+            String(f.relPath || '').toLowerCase() === targetHint
+            || String(f.name || '').toLowerCase() === targetHint
+            || String(f.relPath || '').toLowerCase().endsWith(`/${targetHint}`),
+          )
+          if (exact?.absPath) {
+            openDiffFileInEditor(exact.absPath, exact.name, exact.relPath)
+            return true
+          }
+          if (relPath) {
+            openDiffFileInEditor('', fileName, relPath)
+            return true
+          }
+        } catch { /* ignore */ }
+        return false
+      }
+
+      function TableDiffFenceCard({ data, rawCode, fallbackChildren }) {
+        const [showRaw, setShowRaw] = useState(false)
+        const [expandedAll, setExpandedAll] = useState(false)
+        const [openErr, setOpenErr] = useState('')
+
+        if (showRaw) {
+          return h(
+            'div',
+            { className: 'xht-diff-fence-raw-wrap', 'data-xiahua-fence-diff': 'raw' },
+            h(
+              'div',
+              { className: 'xht-diff-fence-raw-bar' },
+              h('span', { className: 'xht-diff-fence-raw-label' }, `${data.fileName} · JSON 源码`),
+              h(
+                'button',
+                { type: 'button', className: 'xht-diff-toggle-src', onClick: () => setShowRaw(false) },
+                '切回 Diff 卡片',
+              ),
+            ),
+            fallbackChildren || h('pre', { className: 'xht-diff-raw-pre' }, rawCode),
+          )
+        }
+
+        const allChanges = data.changes
+        const visibleChanges = expandedAll ? allChanges : allChanges.slice(0, 12)
+        const hiddenCount = Math.max(0, allChanges.length - visibleChanges.length)
+        const opLabels = { update: '改', add: '增', delete: '删', clone: '复' }
+        const badgeClsMap = {
+          proposal: 'xht-diff-badge-proposal',
+          compare: 'xht-diff-badge-compare',
+          preview: 'xht-diff-badge-proposal',
+          applied: 'xht-diff-badge-ok',
+        }
+        const canOpenTable = Boolean(data.filePath || data.relPath || /\.(xlsx|xlsm|csv|tsv)$/i.test(data.fileName))
+
+        const handleOpen = async () => {
+          setOpenErr('')
+          const ok = await resolveAndOpenTableByHint(data.filePath, data.fileName, data.relPath)
+          if (!ok) setOpenErr('当前项目表格目录中未找到对应表文件')
+        }
+
+        return h(
+          'div',
+          {
+            className: 'xht-diff-card xht-diff-fence-card',
+            'data-xiahua-table-diff': data.mode,
+            'data-xiahua-fence-diff': 'card',
+          },
+          h(
+            'div',
+            { className: 'xht-diff-header' },
+            h(
+              'div',
+              { className: 'xht-diff-title-row' },
+              h(TableIcon, { size: 15, className: data.mode === 'applied' ? 'xht-diff-icon-ok' : 'xht-diff-icon-info' }),
+              h('span', { className: 'xht-diff-table-name', title: data.relPath || data.fileName }, data.fileName),
+              data.sheet ? h('span', { className: 'xht-diff-sheet-pill' }, `→ ${data.sheet}`) : null,
+              h(
+                'span',
+                { className: 'xht-diff-stats' },
+                `${data.affectedRowCount} 行 · ${data.totalCellChanges} 处变更`,
+              ),
+            ),
+            h(
+              'div',
+              { className: 'xht-diff-header-right' },
+              h('span', { className: `xht-diff-badge ${badgeClsMap[data.mode] || 'xht-diff-badge-proposal'}` }, data.badge),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'xht-diff-toggle-src',
+                  title: '查看或复制原始 JSON',
+                  onClick: () => setShowRaw(true),
+                },
+                '源码',
+              ),
+            ),
+          ),
+          data.summary ? h('div', { className: 'xht-diff-summary' }, data.summary) : null,
+          h(
+            'div',
+            { className: 'xht-diff-table-wrap' },
+            h(
+              'table',
+              { className: 'xht-diff-table' },
+              h(
+                'thead',
+                null,
+                h(
+                  'tr',
+                  null,
+                  h('th', { style: { width: '132px' } }, '行 / 目标对象'),
+                  h('th', { style: { width: '164px' } }, '字段列名'),
+                  h('th', null, '旧值 → 新值'),
+                ),
+              ),
+              h(
+                'tbody',
+                null,
+                ...visibleChanges.map((item, idx) =>
+                  h(
+                    'tr',
+                    { key: `${item.row}-${item.colKey || item.colLabel}-${idx}` },
+                    h(
+                      'td',
+                      { className: 'xht-diff-col-row' },
+                      h('span', { className: `xht-diff-op xht-diff-op-${item.op || 'update'}` }, opLabels[item.op] || '改'),
+                      item.row ? h('span', { className: 'xht-diff-mono' }, `R${item.row}`) : null,
+                      item.primaryKey && item.primaryKey !== `R${item.row}`
+                        ? h('span', { className: 'xht-diff-pk' }, item.row ? `(${item.primaryKey})` : item.primaryKey)
+                        : null,
+                    ),
+                    h(
+                      'td',
+                      { className: 'xht-diff-col-field', title: item.colKey ? `${item.colLabel} (${item.colKey})` : item.colLabel },
+                      h('span', { className: 'xht-diff-field-label' }, item.colLabel),
+                      item.colLetter || item.colKey
+                        ? h(
+                            'span',
+                            { className: 'xht-diff-col-letter' },
+                            item.colLetter && item.colKey
+                              ? `${item.colLetter}(${item.colKey})`
+                              : (item.colLetter || item.colKey),
+                          )
+                        : null,
+                    ),
+                    h(
+                      'td',
+                      { className: 'xht-diff-col-val' },
+                      h('span', { className: 'xht-diff-old', title: item.oldValue }, item.oldValue === '' ? '（空）' : item.oldValue),
+                      h('span', { className: 'xht-diff-arrow' }, '→'),
+                      h('span', { className: 'xht-diff-new', title: item.newValue }, item.newValue === '' ? '（空）' : item.newValue),
+                      item.delta ? h('span', { className: 'xht-diff-delta' }, item.delta) : null,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            hiddenCount > 0
+              ? h(
+                  'button',
+                  { type: 'button', className: 'xht-diff-more-btn', onClick: () => setExpandedAll(true) },
+                  `展开其余 ${hiddenCount} 处变更明细`,
+                )
+              : null,
+          ),
+          canOpenTable || openErr
+            ? h(
+                'div',
+                { className: 'xht-diff-footer' },
+                canOpenTable
+                  ? h(
+                      'div',
+                      { className: 'xht-diff-footer-actions' },
+                      h(
+                        'button',
+                        { type: 'button', className: 'xht-diff-btn', onClick: handleOpen },
+                        '在表格编辑器中打开',
+                      ),
+                    )
+                  : null,
+                openErr ? h('span', { className: 'xht-diff-feedback-err' }, openErr) : null,
+              )
+            : null,
+        )
+      }
+
+      function TableDiffFenceLayer({ code, streaming, children }) {
+        const parsed = useMemo(() => (streaming ? null : parseFlexibleDiffJson(code)), [code, streaming])
+        if (streaming || !parsed) {
+          return children
+        }
+        return h(TableDiffFenceCard, { data: parsed, rawCode: code, fallbackChildren: children })
+      }
+
+      for (const fenceLang of ['xiahua-table-diff', 'table-diff']) {
+        ctx.effect(
+          () => ctx.slots.inject('conversation.chat.markdown.fence', () => ctx.slots.register(
+            { name: 'conversation.chat.markdown.fence', key: fenceLang, id: `xiahua-tables:fence:${fenceLang}` },
+            TableDiffFenceLayer,
+          )),
+          `xiahua-tables: markdown fence ${fenceLang}`,
+        )
+      }
 
       // 2. 注册全局快捷键（可选，非阻塞）
       ctx.inject(['shortcuts'], (sCtx) => {
@@ -1940,28 +2350,35 @@ window.__ModuleLoader__.load({
             overflow: auto;
             background: var(--dsw-alias-bg-base, #ffffff);
           }
-          .xht-diff-table {
+          .xht-diff-card .xht-diff-table {
             width: 100%;
+            margin: 0;
+            border: none;
             border-collapse: collapse;
             font-size: 12px;
+            line-height: 1.35;
           }
-          .xht-diff-table th {
+          .xht-diff-card .xht-diff-table th {
             position: sticky;
             top: 0;
             text-align: left;
             padding: 6px 10px;
             font-size: 11px;
             font-weight: 600;
+            line-height: 1.35;
             color: var(--dsw-alias-label-tertiary);
             background: var(--dsw-alias-bg-layer-1, #f8fafc);
+            border: none;
             border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.08));
           }
-          .xht-diff-table td {
+          .xht-diff-card .xht-diff-table td {
             padding: 6px 10px;
+            line-height: 1.35;
+            border: none;
             border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.06));
             vertical-align: middle;
           }
-          .xht-diff-table tr:last-child td {
+          .xht-diff-card .xht-diff-table tr:last-child td {
             border-bottom: none;
           }
           .xht-diff-col-row {
@@ -2131,6 +2548,107 @@ window.__ModuleLoader__.load({
           }
           [data-ds-dark-theme] .xht-diff-feedback-ok { color: #86efac; }
           [data-ds-dark-theme] .xht-diff-feedback-err { color: #fca5a5; }
+          .xht-turn-tail-diffs {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            margin: 8px 0 4px;
+            width: 100%;
+          }
+          .xht-diff-fence-card {
+            margin: 10px 0;
+          }
+          .xht-diff-header-right {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            flex-shrink: 0;
+          }
+          .xht-diff-icon-info {
+            color: #2563eb;
+            flex-shrink: 0;
+          }
+          [data-ds-dark-theme] .xht-diff-icon-info { color: #60a5fa; }
+          .xht-diff-badge-proposal {
+            background: rgba(37, 99, 235, 0.11);
+            color: #1d4ed8;
+          }
+          .xht-diff-badge-compare {
+            background: rgba(124, 58, 237, 0.12);
+            color: #6d28d9;
+          }
+          [data-ds-dark-theme] .xht-diff-badge-proposal {
+            background: rgba(96, 165, 250, 0.18);
+            color: #93c5fd;
+          }
+          [data-ds-dark-theme] .xht-diff-badge-compare {
+            background: rgba(167, 139, 250, 0.18);
+            color: #c4b5fd;
+          }
+          .xht-diff-op-delete {
+            background: rgba(220, 38, 38, 0.12);
+            color: #b91c1c;
+          }
+          [data-ds-dark-theme] .xht-diff-op-delete {
+            background: rgba(248, 113, 113, 0.18);
+            color: #fca5a5;
+          }
+          .xht-diff-summary {
+            padding: 7px 12px;
+            font-size: 12px;
+            line-height: 1.5;
+            color: var(--dsw-alias-label-secondary);
+            background: var(--dsw-alias-bg-layer-1, rgba(0, 0, 0, 0.015));
+            border-bottom: 0.5px solid var(--dsw-alias-border-l3, rgba(15, 23, 42, 0.06));
+          }
+          .xht-diff-delta {
+            display: inline-block;
+            margin-left: 6px;
+            padding: 0 5px;
+            border-radius: 999px;
+            font-size: 10.5px;
+            font-weight: 500;
+            color: var(--dsw-alias-label-secondary);
+            background: var(--dsw-alias-bg-layer-2, rgba(100, 116, 139, 0.12));
+            vertical-align: middle;
+          }
+          .xht-diff-toggle-src {
+            height: 22px;
+            padding: 0 7px;
+            border-radius: 5px;
+            border: 0.5px solid var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.14));
+            background: transparent;
+            color: var(--dsw-alias-label-tertiary);
+            font-size: 11px;
+            cursor: pointer;
+          }
+          .xht-diff-toggle-src:hover {
+            background: var(--dsw-alias-interactive-bg-hover);
+            color: var(--dsw-alias-label-primary);
+          }
+          .xht-diff-fence-raw-wrap {
+            margin: 10px 0;
+            border-radius: var(--dsw-radius-md, 10px);
+            border: 0.5px solid var(--dsw-alias-border-l2, rgba(15, 23, 42, 0.12));
+            overflow: hidden;
+          }
+          .xht-diff-fence-raw-bar {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 6px 10px;
+            background: var(--dsw-alias-bg-layer-1, rgba(0, 0, 0, 0.02));
+            border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+            font-size: 11.5px;
+            color: var(--dsw-alias-label-secondary);
+          }
+          .xht-diff-raw-pre {
+            margin: 0;
+            padding: 10px 12px;
+            overflow: auto;
+            font-size: 12px;
+            font-family: var(--ds-font-family-code);
+          }
         `
         document.head.appendChild(style)
         return () => { style.remove() }
