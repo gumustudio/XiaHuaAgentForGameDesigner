@@ -45,11 +45,14 @@ interface SimpleModeConfig {
   disableResize: boolean
 }
 
+export type XiaHuaEngineType = 'auto' | 'unreal' | 'unity' | 'godot' | 'cocos' | 'none'
+
 export interface XiaHuaProfile {
   id: string
   name: string
   excelFolder: string
   projectFolder: string
+  engineType: XiaHuaEngineType
   quickSearchWarmup: QuickSearchWarmupConfig
   simpleMode: SimpleModeConfig
   updatedAt: string
@@ -86,6 +89,14 @@ function cleanString(value: unknown): string {
 
 function normalizePath(value: unknown): string {
   return cleanString(value)
+}
+
+function normalizeEngineType(value: unknown): XiaHuaEngineType {
+  const s = cleanString(value).toLowerCase()
+  if (s === 'unreal' || s === 'unity' || s === 'godot' || s === 'cocos' || s === 'none' || s === 'auto') {
+    return s
+  }
+  return 'auto'
 }
 
 function normalizeRelFile(value: unknown): string {
@@ -152,6 +163,7 @@ function normalizeProfile(raw: any, index: number): XiaHuaProfile {
     name: profileName,
     excelFolder: normalizePath(raw?.excelFolder),
     projectFolder: normalizePath(raw?.projectFolder),
+    engineType: normalizeEngineType(raw?.engineType),
     quickSearchWarmup: normalizeWarmup(raw?.quickSearchWarmup),
     simpleMode: normalizeSimpleMode(raw?.simpleMode),
     updatedAt: cleanString(raw?.updatedAt) || new Date().toISOString(),
@@ -164,6 +176,7 @@ function createDefaultProfile(profileName = '默认环境'): XiaHuaProfile {
     name: profileName,
     excelFolder: '',
     projectFolder: '',
+    engineType: 'auto',
     quickSearchWarmup: { ...DEFAULT_WARMUP, selectedFiles: [] },
     simpleMode: {
       ...DEFAULT_SIMPLE_MODE,
@@ -367,12 +380,22 @@ export function apply(ctx: any): void {
   const buildSnapshot = () => {
     const activeProfile = getActiveProfile()
     const paths = resolveXiaHuaPaths()
+    const enginesSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaGameEngines') : ctx.xiahuaGameEngines
+    let engineInfo: unknown = null
+    if (enginesSvc && typeof enginesSvc.resolveProfileEngine === 'function') {
+      try {
+        engineInfo = enginesSvc.resolveProfileEngine(activeProfile)
+      } catch {
+        engineInfo = null
+      }
+    }
     return {
       ok: true,
       dataDir: paths.dataDir,
       storagePath,
       settings: state,
       activeProfile,
+      engineInfo,
       managedWorkspaces: workspaceSync
         ? workspaceSync.getManagedWorkspaces()
         : { profileToWorkspace: {}, workspaceToProfile: {}, managedWorkspaceIds: [] },
@@ -524,6 +547,7 @@ export function apply(ctx: any): void {
           name: newName,
           excelFolder: normalizePath(body?.excelFolder ?? (copyFromCurrent ? current.excelFolder : '')),
           projectFolder: normalizePath(body?.projectFolder ?? (copyFromCurrent ? current.projectFolder : '')),
+          engineType: normalizeEngineType(body?.engineType ?? (copyFromCurrent ? current.engineType : 'auto')),
           quickSearchWarmup: copyFromCurrent
             ? normalizeWarmup({ ...current.quickSearchWarmup, lastRefreshedAt: '', lastIndexedCount: 0 })
             : { ...DEFAULT_WARMUP, selectedFiles: [] },
@@ -591,6 +615,7 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: patch.excelFolder !== undefined ? normalizePath(patch.excelFolder) : target.excelFolder,
           projectFolder: patch.projectFolder !== undefined ? normalizePath(patch.projectFolder) : target.projectFolder,
+          engineType: patch.engineType !== undefined ? normalizeEngineType(patch.engineType) : target.engineType,
           quickSearchWarmup: patch.quickSearchWarmup !== undefined
             ? normalizeWarmup({ ...target.quickSearchWarmup, ...patch.quickSearchWarmup })
             : target.quickSearchWarmup,
@@ -619,6 +644,7 @@ export function apply(ctx: any): void {
           ...target,
           excelFolder: normalizePath(src.excelFolder ?? target.excelFolder),
           projectFolder: normalizePath(src.projectFolder ?? target.projectFolder),
+          engineType: normalizeEngineType(src.engineType ?? target.engineType),
           quickSearchWarmup: src.quickSearchWarmup
             ? normalizeWarmup(src.quickSearchWarmup)
             : target.quickSearchWarmup,

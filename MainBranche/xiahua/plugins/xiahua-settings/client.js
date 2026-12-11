@@ -20,6 +20,16 @@ window.__ModuleLoader__.load({
     const SECTION_PROJECT_ID = 'xiahua-game-project'
     const SECTION_TABLES_ID = 'xiahua-design-tables'
     const API_BASE = '/xiahua/settings'
+    const ENGINES_API_BASE = '/xiahua/engines'
+
+    const ENGINE_TYPE_OPTIONS = [
+      { value: 'auto', label: '自动识别（根据项目根目录特征）' },
+      { value: 'unreal', label: 'Unreal Engine (5.8 / 5.9)' },
+      { value: 'unity', label: 'Unity' },
+      { value: 'godot', label: 'Godot 4' },
+      { value: 'cocos', label: 'Cocos Creator (3.8+)' },
+      { value: 'none', label: '不绑定游戏引擎' },
+    ]
 
     const PRESET_COLORS = [
       { hex: '#D6E4F0', name: '淡蓝（默认）' },
@@ -75,6 +85,20 @@ window.__ModuleLoader__.load({
       return data
     }
 
+    async function engineApiRequest(subPath, options = {}) {
+      const url = subPath ? `${ENGINES_API_BASE}/${subPath}` : ENGINES_API_BASE
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        headers: { 'content-type': 'application/json', ...(options.headers || {}) },
+        ...options,
+      })
+      const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }))
+      if (!res.ok || data.ok === false) {
+        throw new Error(data.error || `引擎接口请求失败 (${res.status})`)
+      }
+      return data
+    }
+
     function createSharedSettingsStore() {
       let state = {
         loaded: false,
@@ -84,6 +108,7 @@ window.__ModuleLoader__.load({
         storagePath: '',
         settings: null,
         activeProfile: null,
+        engineInfo: null,
         managedWorkspaces: { profileToWorkspace: {}, workspaceToProfile: {}, managedWorkspaceIds: [] },
         dirStatus: { excelExists: false, projectExists: false, flowchartExists: false },
         tablesScan: { folder: '', exists: false, loading: false, files: [], truncated: false },
@@ -130,6 +155,7 @@ window.__ModuleLoader__.load({
           storagePath: data.storagePath || state.storagePath,
           settings: data.settings,
           activeProfile: data.activeProfile,
+          engineInfo: data.engineInfo !== undefined ? data.engineInfo : state.engineInfo,
           managedWorkspaces: nextManaged,
           dirStatus: data.dirStatus || state.dirStatus,
         })
@@ -192,6 +218,36 @@ window.__ModuleLoader__.load({
           method: 'POST',
           body: JSON.stringify({ title, initialPath }),
         })
+      }
+
+      const refreshEngineStatus = async (projectFolderOverride, engineTypeOverride) => {
+        const params = new URLSearchParams()
+        if (projectFolderOverride !== undefined) params.set('projectFolder', projectFolderOverride)
+        if (engineTypeOverride !== undefined) params.set('engineType', engineTypeOverride)
+        const qs = params.toString()
+        const data = await engineApiRequest(qs ? `status?${qs}` : 'status')
+        if (data.engineInfo !== undefined) {
+          setState({ engineInfo: data.engineInfo })
+        }
+        return data.engineInfo || null
+      }
+
+      const toggleEngineMcp = async (engineKey, enabled) => {
+        const res = await engineApiRequest('toggle', {
+          method: 'POST',
+          body: JSON.stringify({ engineKey, enabled: Boolean(enabled) }),
+        })
+        await refreshEngineStatus()
+        return res
+      }
+
+      const probeEngineMcp = async (engineKey) => {
+        const res = await engineApiRequest('probe', {
+          method: 'POST',
+          body: JSON.stringify({ engineKey }),
+        })
+        await refreshEngineStatus()
+        return res
       }
 
       const inspectLegacy = async () => {
@@ -259,6 +315,9 @@ window.__ModuleLoader__.load({
         mutate,
         scanTables,
         pickDirectory,
+        refreshEngineStatus,
+        toggleEngineMcp,
+        probeEngineMcp,
         inspectLegacy,
         importLegacy,
       }
@@ -318,6 +377,10 @@ window.__ModuleLoader__.load({
         const [busy, setBusy] = useState(false)
         const [pickingField, setPickingField] = useState('')
         const [feedback, setFeedback] = useState({ kind: '', text: '' })
+        const [engineBusy, setEngineBusy] = useState(false)
+        const [probingEngine, setProbingEngine] = useState(false)
+        const [probeResult, setProbeResult] = useState(null)
+        const [copiedCmd, setCopiedCmd] = useState('')
 
         // Profile 动作子面板：'' | 'create' | 'rename' | 'overwrite' | 'delete'
         const [actionMode, setActionMode] = useState('')
@@ -341,6 +404,7 @@ window.__ModuleLoader__.load({
           if (!profile) return
           setExcelFolder(profile.excelFolder || '')
           setProjectFolder(profile.projectFolder || '')
+          setProbeResult(null)
         }, [profile?.id, profile?.updatedAt])
 
         const notify = useCallback((kind, text) => {
@@ -416,6 +480,7 @@ window.__ModuleLoader__.load({
               source: {
                 excelFolder: excelFolder.trim(),
                 projectFolder: projectFolder.trim(),
+                engineType: profile?.engineType || 'auto',
                 quickSearchWarmup: profile?.quickSearchWarmup,
                 simpleMode: profile?.simpleMode,
               },
@@ -478,6 +543,80 @@ window.__ModuleLoader__.load({
             notify('err', err instanceof Error ? err.message : String(err))
           } finally {
             setPickingField('')
+          }
+        }
+
+        const handleEngineTypeChange = async (nextEngineType) => {
+          if (!profile) return
+          setEngineBusy(true)
+          setProbeResult(null)
+          try {
+            await store.mutate('profile/save', {
+              profileId: profile.id,
+              patch: { engineType: nextEngineType },
+            })
+            await store.refreshEngineStatus()
+            notify('ok', '项目游戏引擎设置已更新')
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setEngineBusy(false)
+          }
+        }
+
+        const handleToggleEngineMcp = async (engineKey, nextEnabled) => {
+          if (!engineKey) return
+          setEngineBusy(true)
+          setProbeResult(null)
+          try {
+            await store.toggleEngineMcp(engineKey, nextEnabled)
+            notify('ok', nextEnabled ? `已启用 ${engineKey} MCP 连接器` : `已停用 ${engineKey} MCP 连接器（待命）`)
+          } catch (err) {
+            notify('err', err instanceof Error ? err.message : String(err))
+          } finally {
+            setEngineBusy(false)
+          }
+        }
+
+        const handleProbeEngineMcp = async (engineKey) => {
+          if (!engineKey) return
+          setProbingEngine(true)
+          setProbeResult(null)
+          try {
+            const res = await store.probeEngineMcp(engineKey)
+            setProbeResult({
+              connected: Boolean(res?.connected),
+              message: res?.message || '检测完成',
+            })
+          } catch (err) {
+            setProbeResult({
+              connected: false,
+              message: err instanceof Error ? err.message : String(err),
+            })
+          } finally {
+            setProbingEngine(false)
+          }
+        }
+
+        const handleCopyCommand = async (cmd) => {
+          if (!cmd) return
+          try {
+            if (window.navigator?.clipboard?.writeText) {
+              await window.navigator.clipboard.writeText(cmd)
+            } else {
+              const ta = document.createElement('textarea')
+              ta.value = cmd
+              ta.style.position = 'fixed'
+              ta.style.opacity = '0'
+              document.body.appendChild(ta)
+              ta.select()
+              document.execCommand('copy')
+              document.body.removeChild(ta)
+            }
+            setCopiedCmd(cmd)
+            setTimeout(() => setCopiedCmd((cur) => (cur === cmd ? '' : cur)), 2000)
+          } catch {
+            notify('err', '复制失败，请手动选中命令复制')
           }
         }
 
@@ -863,7 +1002,210 @@ window.__ModuleLoader__.load({
             ),
           ),
 
-          // ── 卡片 3：从老版虾滑导入数据（只读安全导入） ──
+          // ── 卡片 3：游戏引擎与 MCP 连接 ──
+          (() => {
+            const eng = snap.engineInfo
+            const engineTypeVal = profile.engineType || 'auto'
+            const activeMcp = eng?.mcp || null
+            const detection = eng?.detection || null
+            const effectiveKey = eng?.effectiveEngine || 'none'
+            const isAuto = engineTypeVal === 'auto'
+
+            let headerBadgeText = '未绑定引擎'
+            let headerBadgeCls = 'xhs-badge'
+            if (effectiveKey !== 'none' && activeMcp) {
+              const verText = detection && detection.detectedEngine === effectiveKey && detection.version
+                ? ` ${detection.version}`
+                : ''
+              headerBadgeText = `${isAuto ? '自动识别' : '手动指定'}：${activeMcp.shortName}${verText}`
+              headerBadgeCls = 'xhs-badge is-ok'
+            } else if (isAuto && profile.projectFolder) {
+              headerBadgeText = '未检测到引擎特征'
+              headerBadgeCls = 'xhs-badge is-warn'
+            }
+
+            const connBadgeCls = !activeMcp
+              ? 'xhs-badge'
+              : activeMcp.connectionState === 'connected'
+                ? 'xhs-badge is-ok'
+                : activeMcp.connectionState === 'failed'
+                  ? 'xhs-badge is-err'
+                  : activeMcp.connectionState === 'connecting'
+                    ? 'xhs-badge is-warn'
+                    : 'xhs-badge'
+
+            return h(
+              'section',
+              { className: 'xhs-card', 'data-testid': 'xiahua-engine-mcp-card' },
+              h(
+                'div',
+                { className: 'xhs-card-head-row' },
+                h(
+                  'div',
+                  { className: 'xhs-card-head' },
+                  h(
+                    'div',
+                    { className: 'xhs-card-title-row' },
+                    h('div', { className: 'xhs-card-title' }, '游戏引擎与 MCP 连接'),
+                    h('span', { className: headerBadgeCls, 'data-testid': 'xiahua-engine-detected-badge' }, headerBadgeText),
+                  ),
+                  h(
+                    'div',
+                    { className: 'xhs-card-sub' },
+                    '自动识别项目根目录引擎特征（UE / Unity / Godot 4 / Cocos Creator），按需联动「插件 → 连接器」中的预置引擎 MCP 服务（on-demand 按需加载）',
+                  ),
+                ),
+                h('button', {
+                  type: 'button',
+                  className: 'xhs-btn xhs-btn-sm',
+                  disabled: engineBusy || probingEngine,
+                  onClick: () => void store.refreshEngineStatus(),
+                }, '刷新状态'),
+              ),
+
+              h(
+                'div',
+                { className: 'xhs-field' },
+                h(
+                  'div',
+                  { className: 'xhs-field-label-row' },
+                  h('label', { className: 'xhs-field-label' }, '项目游戏引擎'),
+                  detection?.markerFile
+                    ? h('span', { className: 'xhs-footer-hint' }, `探测依据：${detection.markerFile}`)
+                    : null,
+                ),
+                h(
+                  'select',
+                  {
+                    className: 'xhs-select',
+                    'data-testid': 'xiahua-engine-select',
+                    value: engineTypeVal,
+                    disabled: busy || engineBusy,
+                    'aria-label': '选择项目游戏引擎类型',
+                    onChange: (e) => void handleEngineTypeChange(e.target.value),
+                  },
+                  ENGINE_TYPE_OPTIONS.map((opt) =>
+                    h('option', { key: opt.value, value: opt.value }, opt.label),
+                  ),
+                ),
+                detection?.summary
+                  ? h(
+                    'div',
+                    { className: 'xhs-engine-detect-summary' },
+                    h('span', null, `自动探测结果：${detection.summary}`),
+                    detection.uprojectPlugins?.hasModelContextProtocol
+                      ? h('span', { className: 'xhs-badge is-ok' }, '.uproject 已勾选 ModelContextProtocol')
+                      : null,
+                  )
+                  : null,
+              ),
+
+              activeMcp
+                ? h(
+                  'div',
+                  { className: 'xhs-engine-mcp-box' },
+                  h(
+                    'div',
+                    { className: 'xhs-engine-mcp-top' },
+                    h(
+                      'div',
+                      { className: 'xhs-engine-mcp-meta' },
+                      h(
+                        'div',
+                        { className: 'xhs-engine-mcp-name-row' },
+                        h('span', { className: 'xhs-engine-mcp-name' }, `MCP 连接器：${activeMcp.serverName}`),
+                        h('span', { className: activeMcp.enabled ? 'xhs-badge is-ok' : 'xhs-badge', 'data-testid': 'xiahua-engine-switch-badge' }, activeMcp.enabled ? '开关：已开启' : '开关：已停用'),
+                        h('span', { className: connBadgeCls, 'data-testid': 'xiahua-engine-conn-badge' }, activeMcp.connectionLabel),
+                        h('span', { className: 'xhs-badge' }, `工具加载：${activeMcp.toolLoading}`),
+                      ),
+                      h('div', { className: 'xhs-engine-mcp-endpoint' }, `端点 / 命令：${activeMcp.endpoint}`),
+                      activeMcp.engineKey === 'godot'
+                        ? h(
+                          'div',
+                          { className: 'xhs-engine-mcp-endpoint' },
+                          activeMcp.godotPath
+                            ? `GODOT_PATH：${activeMcp.godotPath}`
+                            : 'GODOT_PATH：未填写（请前往「插件 → 连接器 → godot_engine」填入本机 Godot 4 路径）',
+                        )
+                        : null,
+                      activeMcp.connectionDetail
+                        ? h('div', { className: 'xhs-engine-mcp-detail' }, activeMcp.connectionDetail)
+                        : null,
+                    ),
+                    h(
+                      'div',
+                      { className: 'xhs-btn-group' },
+                      h('button', {
+                        type: 'button',
+                        className: activeMcp.enabled ? 'xhs-btn xhs-btn-sm' : 'xhs-btn xhs-btn-primary xhs-btn-sm',
+                        'data-testid': 'xiahua-engine-toggle-mcp',
+                        disabled: engineBusy || probingEngine,
+                        onClick: () => void handleToggleEngineMcp(activeMcp.engineKey, !activeMcp.enabled),
+                      }, engineBusy ? '切换中...' : (activeMcp.enabled ? '停用 MCP' : '一键启用 MCP')),
+                      h('button', {
+                        type: 'button',
+                        className: 'xhs-btn xhs-btn-sm',
+                        'data-testid': 'xiahua-engine-probe-mcp',
+                        disabled: engineBusy || probingEngine,
+                        onClick: () => void handleProbeEngineMcp(activeMcp.engineKey),
+                      }, probingEngine ? '检测中...' : '检测连接'),
+                    ),
+                  ),
+
+                  probeResult
+                    ? h(
+                      'div',
+                      {
+                        className: `xhs-engine-probe-result ${probeResult.connected ? 'is-ok' : 'is-warn'}`,
+                        'data-testid': 'xiahua-engine-probe-result',
+                      },
+                      probeResult.message,
+                    )
+                    : null,
+
+                  h(
+                    'div',
+                    { className: 'xhs-engine-guide' },
+                    h('div', { className: 'xhs-engine-guide-title' }, activeMcp.guideTitle),
+                    h(
+                      'ol',
+                      { className: 'xhs-engine-guide-list' },
+                      (activeMcp.guideSteps || []).map((step, idx) =>
+                        h(
+                          'li',
+                          { key: idx, className: 'xhs-engine-guide-step' },
+                          h('div', { className: 'xhs-engine-guide-step-title' }, step.title),
+                          h('div', { className: 'xhs-engine-guide-step-desc' }, step.detail),
+                          step.copyCommand
+                            ? h(
+                              'div',
+                              { className: 'xhs-engine-cmd-row' },
+                              h('code', { className: 'xhs-engine-cmd-code' }, step.copyCommand),
+                              h('button', {
+                                type: 'button',
+                                className: 'xhs-btn xhs-btn-sm',
+                                'data-testid': 'xiahua-engine-copy-cmd',
+                                onClick: () => void handleCopyCommand(step.copyCommand),
+                              }, copiedCmd === step.copyCommand ? '已复制' : '一键复制'),
+                            )
+                            : null,
+                        ),
+                      ),
+                    ),
+                    h('div', { className: 'xhs-engine-guide-foot' }, `配套内置策划技能：/${activeMcp.recommendedSkill} · 需修改端口或环境变量可随时前往左侧「插件 → 连接器」调整。`),
+                  ),
+                )
+                : h(
+                  'div',
+                  { className: 'xhs-legacy-empty' },
+                  engineTypeVal === 'none'
+                    ? '当前环境已设为「不绑定游戏引擎」。如需启用引擎 MCP 联动，可在上方下拉框选择「自动识别」或手动指定引擎。'
+                    : '请在上方配置有效的项目根目录（含 *.uproject、ProjectSettings/ProjectVersion.txt、project.godot 或 Cocos 工程目录）以自动识别引擎，或手动在下拉框中指定目标引擎。',
+                ),
+            )
+          })(),
+
+          // ── 卡片 4：从老版虾滑导入数据（只读安全导入） ──
           h(
             'section',
             { className: 'xhs-card', 'data-testid': 'xiahua-legacy-import-card' },
@@ -2490,6 +2832,139 @@ window.__ModuleLoader__.load({
   font-size: 12px;
   line-height: 1.5;
   color: var(--dsw-alias-label-secondary);
+}
+.xhs-engine-detect-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-field .xhs-select {
+  flex: 0 0 auto;
+  width: 100%;
+  height: 34px;
+  min-height: 34px;
+}
+.xhs-engine-mcp-box {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: var(--dsw-radius-md);
+  border: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-specific-sidebar-fill);
+}
+.xhs-engine-mcp-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.xhs-engine-mcp-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.xhs-engine-mcp-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.xhs-engine-mcp-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-engine-mcp-endpoint {
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-secondary);
+  word-break: break-all;
+}
+.xhs-engine-mcp-detail {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--dsw-alias-label-caption);
+  word-break: break-word;
+}
+.xhs-engine-probe-result {
+  padding: 8px 10px;
+  border-radius: var(--dsw-radius-sm);
+  font-size: 12px;
+  line-height: 1.5;
+  border: 1px solid var(--dsw-alias-border-l2);
+}
+.xhs-engine-probe-result.is-ok {
+  background: color-mix(in srgb, var(--dsw-alias-state-success-primary) 12%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-engine-probe-result.is-warn {
+  background: color-mix(in srgb, var(--dsw-alias-state-warning-primary) 12%, transparent);
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-engine-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--dsw-alias-border-l2);
+}
+.xhs-engine-guide-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-engine-guide-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.xhs-engine-guide-step {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.xhs-engine-guide-step-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+.xhs-engine-guide-step-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-secondary);
+}
+.xhs-engine-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+  flex-wrap: wrap;
+}
+.xhs-engine-cmd-code {
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: var(--dsw-radius-sm);
+  background: var(--dsw-alias-bg-base);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  user-select: all;
+}
+.xhs-engine-guide-foot {
+  font-size: 11.5px;
+  color: var(--dsw-alias-label-caption);
+  padding-top: 2px;
 }
 `,
       },

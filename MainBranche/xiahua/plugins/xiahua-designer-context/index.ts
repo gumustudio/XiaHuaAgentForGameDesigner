@@ -17,6 +17,7 @@ interface ActiveProfileLike {
   name?: string
   excelFolder?: string
   projectFolder?: string
+  engineType?: string
   quickSearchWarmup?: {
     enabled?: boolean
     selectedFiles?: string[]
@@ -74,6 +75,37 @@ function buildProjectContext(ctx: any): string {
 
   if (projectFolder) {
     lines.push(`- 项目根目录：${projectFolder}`)
+  }
+
+  // 联动 xiahua-game-engines 注入当前项目游戏引擎、版本、目录约定与 MCP 实时连接状态（缺失时优雅降级）
+  const enginesSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaGameEngines') : ctx.xiahuaGameEngines
+  if (enginesSvc && typeof enginesSvc.resolveProfileEngine === 'function') {
+    try {
+      const engInfo = enginesSvc.resolveProfileEngine(profile)
+      if (engInfo && engInfo.effectiveEngine && engInfo.effectiveEngine !== 'none' && engInfo.mcp) {
+        const mcp = engInfo.mcp
+        const det = engInfo.detection
+        const verPart = det && det.detectedEngine === engInfo.effectiveEngine && det.version
+          ? ` ${det.version}`
+          : ''
+        const sourcePart = engInfo.source === 'auto' && det?.markerFile
+          ? `（自动识别自 ${det.markerFile}）`
+          : '（用户手动指定）'
+        lines.push(`- 游戏引擎：${mcp.shortName}${verPart}${sourcePart}`)
+        lines.push(`- 引擎目录约定：${mcp.directoryConventions}`)
+        const mcpStateDesc = mcp.connectionState === 'connected'
+          ? `已连接（${mcp.connectionLabel}，按需加载 toolLoading=on-demand）`
+          : mcp.enabled
+            ? `已启用但当前未连通（${mcp.connectionLabel}：${mcp.connectionDetail}）`
+            : '已预置但当前停用待命（如需直接操控引擎编辑器，可提示策划在「设置 → 游戏项目」一键启用并参照 3 步指引开启引擎侧 MCP）'
+        lines.push(`- 引擎 MCP（${mcp.serverName}）：${mcpStateDesc}`)
+        lines.push(`- 对应策划引擎技能：涉及引擎内资产/场景/蓝图/资源核对与批量调整时，优先按 \`/${mcp.recommendedSkill}\` 技能规范执行。`)
+      } else if (engInfo && engInfo.engineTypeSetting === 'none') {
+        lines.push('- 游戏引擎：当前环境未绑定游戏引擎')
+      }
+    } catch {
+      // 引擎服务查询异常时不阻断主对话上下文构建
+    }
   }
 
   if (selectedTables.length > 0) {

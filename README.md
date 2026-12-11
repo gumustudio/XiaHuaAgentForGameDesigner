@@ -16,10 +16,10 @@
   - `xiahua/cordis.patch.yml`：虾滑 V2 覆盖配置（模型路由、默认 `虾滑策划模式` 预设含 `tool-plugin-manager` / `tool-plugin-market`、全局最小去噪与插件挂载）
   - `xiahua/scripts/xiahua-paths.cjs` / `xiahua-paths.ts`：统一用户数据目录解析与首次平滑迁移模块（将所有可写数据标准化至 `%APPDATA%\XiaHua\`，隔离安装目录与源码工作区，支持 `XIAHUA_USER_DATA_DIR` 测试覆盖）
   - `xiahua/scripts/bootstrap-profile.cjs`：Web Profile 幂等首启引导脚本（首次自动启用 8 个官方内置实验包、写入社区市场双索引源，并支持通过官方 `dsh plugin --profile web` 预装 2 款高频社区插件，自动迁出旧第三方 `@fooxe/dsh-memory` 避免双套记忆冲突，绝不覆盖用户后续手动启停配置）
-  - `xiahua/skills/`：虾滑内置只读通用技能目录（预置 5 个通用技能：`xiahua-plugin-dev` 虾滑 V2 插件化自我开发指导、`self-evolution` 自我提升与经验沉淀、`find-skills` 技能与插件生态发现、`skill-creator` 技能制作工坊、`game-table-workflow` 通用游戏配表与安全改表工作流；并隔离个人全局编程技能、保留内置 `office` 技能）
+  - `xiahua/skills/`：虾滑内置只读技能目录（预置 5 个通用技能：`xiahua-plugin-dev`、`self-evolution`、`find-skills`、`skill-creator`、`game-table-workflow`，以及 4 个四大引擎策划专属技能：`ue-designer`、`unity-designer`、`godot-designer`、`cocos-designer`；并隔离个人全局编程技能、保留内置 `office` 技能）
   - `xiahua/plugins/xiahua-bootstrap/`：M0 最小验证插件（注册 `xiahua_status` 自检工具）
   - `xiahua/plugins/xiahua-brand/`：原生品牌插件（移除侧栏与欢迎页 Logo，左上角仅保留纯文字「虾滑」，并在配置中禁用 DSH 账号登录与意见反馈）
-  - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境与目录配置）
+  - `xiahua/plugins/xiahua-designer-context/`：策划上下文注入插件（在 `虾滑策划模式` 内通过 `ctx.systemPrompt.context()` 动态注入当前活跃项目环境、目录配置及自动识别的游戏引擎版本、目录约定与 MCP 实时连接状态）
   - `xiahua/plugins/xiahua-settings/`：原生设置、分支工作区联动与老版导入双端插件（在设置面板注册「游戏项目」与「策划表格」页签，配置保存于 `%APPDATA%\XiaHua\xiahua-settings.json`；宿主侧实时对账 `workspaceRegistry` 将项目分支环境置顶至左侧「工作区」并施加不可删/不可改名双重保护；内置对老版 `%APPDATA%\xiahua-excel-lite` 的严格只读检测与分项安全导入，支持项目环境与表格偏好、用户自装 Skill、历史长期记忆按需导入并自动剔除废弃耦合字段）
   - `xiahua/plugins/xiahua-about/`：原生「关于」与 GitHub Releases 自动更新双端插件（在设置面板注册「关于」页签，展示产品能力、实时内核版本与双轨许可声明；内置启动延迟检查 + 定期后台检测、SemVer/预发布版本比对、流式进度下载与 SHA-256 校验，并支持一键启动安装包安装）
   - `xiahua/plugins/xiahua-skill-manager/`：原生技能管理双端插件（注册自定义 Skill Provider 统一接管只读内置 `xiahua/skills/` 与可写用户 `%APPDATA%\XiaHua\skills\` 双层目录、独立状态持久化于 `%APPDATA%\XiaHua\xiahua-skills-state.json`、防穿越 ZIP 导入与零重启热刷新，原生融入左侧边栏「技能」入口）
@@ -28,6 +28,7 @@
   - `xiahua/plugins/xiahua-web-search/`：零配置内置免费多引擎聚合搜索插件（对接 `ctx.web.registerSearchProvider()` 注册 `xiahua-free-search` 并设为唯一默认 `searchProvider`；并发融合 360 搜索/资讯、必应中国与 DuckDuckGo，自动过滤广告/跳链/诱饵页、URL 归一化去重与 RRF 融合排序，内建短期缓存，无需任何 API Key）
   - `xiahua/plugins/xiahua-tables/`：策划表格全栈能力插件（独立右侧目录树 + 增量跨表索引与毫秒级查询工具 `xiahua_table_investigate` / `xiahua_table_query` + 三重防冲突安全改表工具 `xiahua_table_edit`；内建 Univer 未保存脏锁协同校验、乐观 `mtimeMs` 基线、外部 Excel/WPS 占用检测、写前备份原子落盘，以及对话内 `tool.call.toolview` 字段级可视化 Diff 卡片与一键撤回）
   - `xiahua/plugins/xiahua-memory/`：原生长期记忆与每日自动做梦整理（AutoDream）双端插件（`%APPDATA%\XiaHua\memory\` 人类可读分层 Markdown 记忆：`MEMORY.md` ≤ 150 行/4KB 核心索引自动注入 `虾滑策划模式`、`project.md` / `lessons.md` / `preferences.md` / `recent.md` / 只归档不硬删的 `archive.md`；提供 `xiahua_memory_read` / `xiahua_memory_write` / `xiahua_dream_collect` 增量过滤采集工具；首次幂等出厂预置每日 03:00 的 `每日记忆整理（AutoDream）` 自动化任务并固定复用专属梦境会话；客户端精准裁剪「自动化任务」空态推荐卡片，仅保留「每日简报」与「每周回顾」）
+  - `xiahua/plugins/xiahua-game-engines/`：四大游戏引擎（Unreal Engine 5.8/5.9、Unity、Godot 4、Cocos Creator 3.8+）原生 MCP 接入与引擎自动识别插件（首次启动经 `configEditor.insert` 向 profile patch 幂等播种 4 台 `toolLoading: 'on-demand'` 待命 MCP 服务器，支持在「插件 → 连接器」自由开关与改端口/环境变量；在「设置 → 游戏项目」提供项目目录自动引擎识别、一键联动开关、实时连接检测与 3 步引擎端开启指引）
   - `xiahua-desktop/`：Electron 桌面壳（对齐 DeepSeek Harness 视觉规范；顶栏「对话 / 表格 / 流程图 / 浏览器」四入口已全部实装，彻底移除旧占位层；内置纯官方开源 Univer Preset 表格工作台 `tables-editor/` 与 Node 宿主安全读写网关 `tables-backend/`）
   - `install-community-plugins.ps1`：一键初始化/修复 8 个官方内置实验包、社区市场源与预置社区插件（支持 `-Force`）
   - `start-desktop.bat` / `start-desktop.ps1`：一键启动虾滑 V2 Electron 桌面客户端

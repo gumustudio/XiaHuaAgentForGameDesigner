@@ -133,6 +133,10 @@
     - id: xiahua-memory
       name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-memory/index.ts'
 
+    # 虾滑 V2 四大游戏引擎原生 MCP 播种、项目引擎自动识别与连接管理插件（模板经 configEditor 写入 profile patch，支持在连接器 UI 自由开关与改端口）
+    - id: xiahua-game-engines
+      name: 'D:/AIWork/XiaHuaForGameDesigner/MainBranche/xiahua/plugins/xiahua-game-engines/index.ts'
+
     # 虾滑 V2 默认游戏策划预设（保留原生 standard/ptc/minimal/cordis 四个模式不变）
     - id: preset-xiahua-designer
       name: '@deepseek-ai/dsh-agent-preset'
