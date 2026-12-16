@@ -11,6 +11,9 @@ export interface OpenEditorLockEntry {
   readonly filePath: string
   readonly fileName: string
   readonly isDirty: boolean
+  /** 策划当前是否正处于单元格编辑输入框激活态（尚未按回车提交） */
+  readonly isEditing?: boolean
+  readonly editingCellRef?: string
   readonly openedAt: number
   readonly updatedAt: number
   readonly lastLoadedMtimeMs: number

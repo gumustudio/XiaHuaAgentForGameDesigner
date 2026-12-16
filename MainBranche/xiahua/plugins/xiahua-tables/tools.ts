@@ -8,11 +8,70 @@
  *                                 通过 output.presentationMeta 向对话流渲染字段级 Diff 卡片与一键撤回按钮）
  */
 
+import { basename, extname, isAbsolute, resolve, sep } from 'node:path'
+
 export const name = 'xiahua-tables-tools'
 export const inject = ['tools']
 
+const PROTECTED_TABLE_EXTS = new Set(['.xlsx', '.xlsm', '.xls', '.xlsb', '.csv', '.tsv'])
+const DIRECT_FILE_MUTATION_TOOLS = new Set([
+  'write',
+  'edit',
+  'str_replace_editor',
+  'apply_patch',
+  'create_document',
+  'edit_document',
+  'write_document',
+  'document_write',
+  'document_edit',
+])
+const SHELL_MUTATION_TOOLS = new Set(['pwsh', 'bash', 'sh', 'powershell', 'cmd'])
+const SHELL_WRITE_HINT_RE = /\b(to_excel|to_csv|write_excel|writeFile|writeFileSync|copyFileSync|renameSync|Out-File|Set-Content|Add-Content|Export-Csv|Copy-Item|Move-Item|Remove-Item|shutil\.(?:copy|move)|\.save\s*\()/i
+
 function getTablesHost(ctx: any): any {
   return typeof ctx.get === 'function' ? ctx.get('xiahuaTables') : ctx.xiahuaTables
+}
+
+function extractSessionId(exec: any): string {
+  return String(exec?.agent?.id || '').trim()
+}
+
+function normPathForCompare(p: string): string {
+  const resolved = resolve(p)
+  return process.platform === 'win32' ? resolved.toLowerCase() : resolved
+}
+
+function isInsideFolder(candidatePath: string, folderPath: string): boolean {
+  const normCand = normPathForCompare(candidatePath)
+  const normFolder = normPathForCompare(folderPath)
+  const prefix = normFolder.endsWith(sep) ? normFolder : `${normFolder}${sep}`
+  return normCand === normFolder || normCand.startsWith(prefix)
+}
+
+function collectCandidatePathsFromToolArgs(toolName: string, args: any): string[] {
+  if (!args || typeof args !== 'object') return []
+  const candidates: string[] = []
+  for (const key of ['path', 'file_path', 'filePath', 'target', 'target_file', 'output', 'outputPath', 'destination', 'dest']) {
+    if (typeof args[key] === 'string' && args[key].trim()) {
+      candidates.push(args[key].trim())
+    }
+  }
+  if (toolName === 'apply_patch' && typeof args.patch === 'string') {
+    const patchLines = args.patch.split(/\r?\n/u)
+    for (const line of patchLines) {
+      const m = line.match(/^\*\*\*\s+(?:Update|Add|Delete|Move to)\s+File:\s+(.+)$/u)
+      if (m?.[1]?.trim()) candidates.push(m[1].trim())
+    }
+  }
+  return candidates
+}
+
+function buildDirectWriteDenialReason(fileName: string): string {
+  return (
+    `安全护栏已拦截：禁止使用通用文件写入或终端脚本直接修改项目策划表格「${fileName}」。` +
+    '直接覆写会绕过 Univer 人机协同脏锁、丢失 VBA 宏/批注/条件格式并缺失可视化 Diff 与一键撤回。' +
+    '请先调用 xiahua_table_query 读取表头与最新行数据，再使用专用安全工具 xiahua_table_edit 修改。'
+  )
 }
 
 export function apply(ctx: any): void {
@@ -43,11 +102,11 @@ export function apply(ctx: any): void {
         { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
       ],
     },
-    async execute(args: any) {
+    async execute(args: any, exec?: any) {
       const host = getTablesHost(ctx)
       if (!host) return JSON.stringify({ ok: false, error: 'xiahuaTables 宿主服务未挂载' })
       try {
-        const res = await host.investigate(String(args?.query || ''), Number(args?.maxHits || 15))
+        const res = await host.investigate(String(args?.query || ''), Number(args?.maxHits || 15), extractSessionId(exec))
         return JSON.stringify({ ok: true, ...res }, null, 2)
       } catch (err: any) {
         return JSON.stringify({ ok: false, error: err instanceof Error ? err.message : String(err) })
@@ -122,13 +181,14 @@ export function apply(ctx: any): void {
         { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
       ],
     },
-    async execute(args: any) {
+    async execute(args: any, exec?: any) {
       const host = getTablesHost(ctx)
       if (!host) return JSON.stringify({ ok: false, error: 'xiahuaTables 宿主服务未挂载' })
       try {
+        const sessionId = extractSessionId(exec)
         const action = String(args?.action || 'query')
         if (action === 'schema') {
-          const res = await host.inspectSchema(String(args?.table || ''), args?.sheet)
+          const res = await host.inspectSchema(String(args?.table || ''), args?.sheet, sessionId)
           return JSON.stringify({ ok: true, ...res }, null, 2)
         }
         const res = await host.queryRows(String(args?.table || ''), {
@@ -138,6 +198,7 @@ export function apply(ctx: any): void {
           rowNumbers: Array.isArray(args?.rowNumbers) ? args.rowNumbers : undefined,
           limit: args?.limit,
           offset: args?.offset,
+          sessionId,
         })
         return JSON.stringify({ ok: true, ...res }, null, 2)
       } catch (err: any) {
@@ -271,13 +332,14 @@ export function apply(ctx: any): void {
         return undefined
       },
     },
-    async execute(args: any) {
+    async execute(args: any, exec?: any) {
       const host = getTablesHost(ctx)
       if (!host) return { ok: false, error: 'xiahuaTables 宿主服务未挂载' }
       try {
         return await host.applyEdit({
           table: String(args?.table || ''),
           sheet: typeof args?.sheet === 'string' ? args.sheet : undefined,
+          sessionId: extractSessionId(exec),
           expectedMtimeMs: typeof args?.expectedMtimeMs === 'number' ? args.expectedMtimeMs : undefined,
           forceOverwriteEditorDirty: Boolean(args?.forceOverwriteEditorDirty),
           reason: typeof args?.reason === 'string' ? args.reason : undefined,
@@ -290,4 +352,74 @@ export function apply(ctx: any): void {
       }
     },
   })
+
+  // ── 4. 代码级单调执行护栏（防止通用 write/edit/document/pwsh 工具绕过防冲突闸门直接覆写策划表） ──
+  if (typeof ctx.tools?.guard === 'function') {
+    ctx.tools.guard((exec: any) => {
+      const toolName = String(exec?.name || '').trim()
+      if (!toolName || toolName.startsWith('xiahua_table_')) return undefined
+
+      const host = getTablesHost(ctx)
+      const excelCtx = host?.getExcelContext?.()
+      const excelFolder = typeof excelCtx?.excelFolder === 'string' ? excelCtx.excelFolder.trim() : ''
+      if (!excelFolder) return undefined
+
+      const projectFolder = typeof excelCtx?.profile?.projectFolder === 'string'
+        ? excelCtx.profile.projectFolder.trim()
+        : ''
+      const baseDirs = [
+        exec?.environment?.cwd,
+        projectFolder,
+        excelFolder,
+      ].filter((d): d is string => typeof d === 'string' && d.trim().length > 0)
+
+      // 4A. 直接文件修改类工具路径检查
+      if (DIRECT_FILE_MUTATION_TOOLS.has(toolName)) {
+        const rawPaths = collectCandidatePathsFromToolArgs(toolName, exec?.arguments)
+        for (const rawP of rawPaths) {
+          const ext = extname(rawP).toLowerCase()
+          if (!PROTECTED_TABLE_EXTS.has(ext)) continue
+          if (isAbsolute(rawP)) {
+            if (isInsideFolder(rawP, excelFolder)) {
+              return buildDirectWriteDenialReason(basename(rawP))
+            }
+          } else {
+            for (const dir of baseDirs) {
+              const resolvedCandidate = resolve(dir, rawP)
+              if (isInsideFolder(resolvedCandidate, excelFolder)) {
+                return buildDirectWriteDenialReason(basename(resolvedCandidate))
+              }
+            }
+          }
+        }
+      }
+
+      // 4B. Shell/脚本类工具写策划表拦截（放行只读脚本与输出到项目表格目录外的图表/临时文件）
+      if (SHELL_MUTATION_TOOLS.has(toolName)) {
+        const cmd = String(exec?.arguments?.command || '')
+        if (cmd && /\.(xlsx|xlsm|xls|xlsb|csv|tsv)\b/i.test(cmd)) {
+          const hasRedirectToTable = />+\s*["']?[^"'\r\n]*\.(xlsx|xlsm|csv|tsv)\b/i.test(cmd)
+          if (SHELL_WRITE_HINT_RE.test(cmd) || hasRedirectToTable) {
+            const normFolderFwd = excelFolder.replace(/\\/g, '/').toLowerCase()
+            const normFolderBack = excelFolder.replace(/\//g, '\\').toLowerCase()
+            const folderLeaf = basename(excelFolder).toLowerCase()
+            const cmdLower = cmd.toLowerCase()
+            const cwdInExcelFolder = typeof exec?.environment?.cwd === 'string'
+              && exec.environment.cwd.trim().length > 0
+              && isInsideFolder(exec.environment.cwd, excelFolder)
+            if (
+              cwdInExcelFolder
+              || cmdLower.includes(normFolderFwd)
+              || cmdLower.includes(normFolderBack)
+              || (folderLeaf.length >= 3 && cmdLower.includes(folderLeaf))
+            ) {
+              return buildDirectWriteDenialReason('excelFolder 内的策划表格')
+            }
+          }
+        }
+      }
+
+      return undefined
+    })
+  }
 }

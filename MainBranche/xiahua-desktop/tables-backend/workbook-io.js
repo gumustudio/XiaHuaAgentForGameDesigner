@@ -38,6 +38,21 @@ function loadLosslessOoxmlWriter() {
 const ExcelJS = loadExcelJS();
 const { applyLosslessOoxmlPatch } = loadLosslessOoxmlWriter();
 
+function loadTableConcurrency() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'xiahua', 'scripts', 'table-concurrency.cjs') : '',
+    path.resolve(__dirname, '..', '..', 'xiahua', 'scripts', 'table-concurrency.cjs'),
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) {
+      return require(cand);
+    }
+  }
+  throw new Error('未找到 table-concurrency.cjs 模块');
+}
+
+const { withTableWriteMutex } = loadTableConcurrency();
+
 const SUPPORTED_EXTS = new Set(['.xlsx', '.xlsm', '.csv', '.tsv']);
 const MAX_BACKUPS_PER_FILE = 15;
 
@@ -616,48 +631,56 @@ function mergeSignature(mergeData) {
     .join('|');
 }
 
+function formatComparableDisplay(norm) {
+  if (!norm || norm.kind === 'empty') return '（空）';
+  if (norm.kind === 'formula') return `=${norm.key}`;
+  return String(norm.key);
+}
+
+function getOrderedSheets(wbData) {
+  const order = Array.isArray(wbData?.sheetOrder) && wbData.sheetOrder.length > 0
+    ? wbData.sheetOrder
+    : Object.keys(wbData?.sheets || {});
+  return order.map((id) => wbData?.sheets?.[id]).filter(Boolean);
+}
+
 /**
- * 对比磁盘基线与 Univer 当前工作簿状态：
- * - 若工作表结构（Sheet 名称集合与合并单元格布局）未变，仅收集真正修改的单元格与行高，执行 100% 无损 OOXML ZIP+XML 外科手术回写；
- * - 若新建/删除/重命名了工作表或改动了合并区域：.xlsm 拒绝结构性破坏以保护 VBA 宏，.xlsx 走完整重序列化兜底。
+ * 提取从 baseWb 到 curWb 的精确单元格与行高增量变更计划（支持三方合并与冲突定位）。
  */
-async function writeWorkbookDataLosslessOrFallback(workbookData, sourcePath, outputPath, ext) {
-  if (!sourcePath || !fs.existsSync(sourcePath)) {
-    await writeWorkbookDataToXlsx(workbookData, outputPath);
-    return { mode: 'full-create' };
-  }
-
-  const baseline = await readXlsxToWorkbookData(sourcePath);
-  const baseOrder = baseline.sheetOrder || Object.keys(baseline.sheets || {});
-  const curOrder = Array.isArray(workbookData?.sheetOrder) && workbookData.sheetOrder.length > 0
-    ? workbookData.sheetOrder
-    : Object.keys(workbookData?.sheets || {});
-
-  const baseSheets = baseOrder.map((id) => baseline.sheets?.[id]).filter(Boolean);
-  const curSheets = curOrder.map((id) => workbookData?.sheets?.[id]).filter(Boolean);
+function extractWorkbookDelta(baseWb, curWb) {
+  const baseSheets = getOrderedSheets(baseWb);
+  const curSheets = getOrderedSheets(curWb);
 
   const sameTopology =
     baseSheets.length === curSheets.length &&
     baseSheets.every((bs, i) => {
       const cs = curSheets[i];
-      return cs && String(bs.name || '').trim() === String(cs.name || '').trim()
+      return cs
+        && String(bs.name || '').trim() === String(cs.name || '').trim()
         && mergeSignature(bs.mergeData) === mergeSignature(cs.mergeData);
     });
 
   if (!sameTopology) {
-    if (ext === '.xlsm') {
-      throw new Error('当前为含宏工作簿 (.xlsm)，为无损保护 VBA 宏与扩展元数据，暂不支持在内置工作台增删重命名 Sheet 页签或修改合并单元格结构。');
-    }
-    await writeWorkbookDataToXlsx(workbookData, outputPath);
-    return { mode: 'full-structural-fallback' };
+    return {
+      sameTopology: false,
+      sheetPlans: [],
+      cellMap: new Map(),
+      totalChangedCells: 0,
+      changedSheets: [],
+      sampleRefs: [],
+    };
   }
 
   const sheetPlans = [];
+  const cellMap = new Map();
   let totalChangedCells = 0;
+  const changedSheets = [];
+  const sampleRefs = [];
 
-  for (let i = 0; i < baseSheets.length; i++) {
+  for (let i = 0; i < baseSheets.length; i += 1) {
     const bs = baseSheets[i];
     const cs = curSheets[i];
+    const sheetName = String(bs.name || `Sheet${i + 1}`);
     const bCells = bs.cellData || {};
     const cCells = cs.cellData || {};
     const rowSet = new Set([...Object.keys(bCells), ...Object.keys(cCells)]);
@@ -681,11 +704,26 @@ async function writeWorkbookDataLosslessOrFallback(workbookData, sourcePath, out
         const bNorm = normalizeComparableUniverCell(bRow[cIdx]);
         const cNorm = normalizeComparableUniverCell(cRow[cIdx]);
         if (!comparableCellsEqual(bNorm, cNorm)) {
-          cellUpdates.push({
-            row: rIdx + 1,
-            col: cIdx + 1,
+          const row = rIdx + 1;
+          const col = cIdx + 1;
+          const cellRef = `${colIndexToLetter(cIdx)}${row}`;
+          const item = {
+            sheetName,
+            row,
+            col,
+            rIdx,
+            cIdx,
+            cellRef,
+            rawCell: cRow[cIdx] || null,
+            baseNorm: bNorm,
+            curNorm: cNorm,
             value: cNorm.value,
-          });
+          };
+          cellUpdates.push(item);
+          cellMap.set(`${sheetName}::${row}::${col}`, item);
+          if (sampleRefs.length < 8) {
+            sampleRefs.push(`${sheetName}!${cellRef}`);
+          }
         }
       }
     }
@@ -706,21 +744,87 @@ async function writeWorkbookDataLosslessOrFallback(workbookData, sourcePath, out
 
     if (cellUpdates.length > 0 || rowHeights.length > 0) {
       totalChangedCells += cellUpdates.length;
+      changedSheets.push(sheetName);
       sheetPlans.push({
-        sheetName: bs.name,
-        cellUpdates,
+        sheetName,
+        cellUpdates: cellUpdates.map((u) => ({ row: u.row, col: u.col, value: u.value, rIdx: u.rIdx, cIdx: u.cIdx, rawCell: u.rawCell })),
         rowHeights,
       });
     }
   }
 
-  if (sheetPlans.length === 0) {
-    fs.copyFileSync(sourcePath, outputPath);
-    return { mode: 'noop-copy', changedCells: 0 };
+  return {
+    sameTopology: true,
+    sheetPlans,
+    cellMap,
+    totalChangedCells,
+    changedSheets,
+    sampleRefs,
+  };
+}
+
+function applyCellPlansOntoWorkbookData(targetWb, sheetPlans) {
+  const cloned = JSON.parse(JSON.stringify(targetWb));
+  const sheets = getOrderedSheets(cloned);
+  for (const plan of sheetPlans) {
+    const sheet = sheets.find((s) => String(s.name || '').trim() === String(plan.sheetName || '').trim()) || sheets[0];
+    if (!sheet) continue;
+    if (!sheet.cellData) sheet.cellData = {};
+    for (const upd of plan.cellUpdates) {
+      if (upd.value === null || upd.value === undefined || upd.value === '') {
+        if (sheet.cellData[upd.rIdx]) {
+          delete sheet.cellData[upd.rIdx][upd.cIdx];
+        }
+      } else {
+        if (!sheet.cellData[upd.rIdx]) sheet.cellData[upd.rIdx] = {};
+        if (upd.rawCell) {
+          sheet.cellData[upd.rIdx][upd.cIdx] = JSON.parse(JSON.stringify(upd.rawCell));
+        } else {
+          sheet.cellData[upd.rIdx][upd.cIdx] = {
+            v: typeof upd.value === 'object' ? (upd.value.result ?? '') : upd.value,
+            ...(typeof upd.value === 'object' && upd.value.formula ? { f: `=${upd.value.formula}` } : {}),
+          };
+        }
+      }
+    }
+  }
+  return cloned;
+}
+
+/**
+ * 对比基线与 Univer 当前工作簿状态并写出到 outputPath：
+ * - 若提供了打开时基线（baseWorkbookData），仅将「策划相对打开时真正改过的单元格（myDelta）」外科手术打到当前最新 sourcePath 上，
+ *   绝对不会误把期间外部/AI 在其他行改好的数据当成旧值覆盖回滚；
+ * - 若工作表结构变化：.xlsm 拒绝结构性破坏以保护 VBA 宏，.xlsx 走完整重序列化兜底。
+ */
+async function writeWorkbookDataLosslessOrFallback(workbookData, sourcePath, outputPath, ext, precomputedDelta = null) {
+  if (!sourcePath || !fs.existsSync(sourcePath)) {
+    await writeWorkbookDataToXlsx(workbookData, outputPath);
+    return { mode: 'full-create', changedCells: 0, changedSheets: [], sampleRefs: [] };
   }
 
-  applyLosslessOoxmlPatch(sourcePath, outputPath, sheetPlans);
-  return { mode: 'lossless-ooxml-patch', changedCells: totalChangedCells };
+  const delta = precomputedDelta || extractWorkbookDelta(await readXlsxToWorkbookData(sourcePath), workbookData);
+
+  if (!delta.sameTopology) {
+    if (ext === '.xlsm') {
+      throw new Error('当前为含宏工作簿 (.xlsm)，为无损保护 VBA 宏与扩展元数据，暂不支持在内置工作台增删重命名 Sheet 页签或修改合并单元格结构。');
+    }
+    await writeWorkbookDataToXlsx(workbookData, outputPath);
+    return { mode: 'full-structural-fallback', changedCells: 0, changedSheets: [], sampleRefs: [] };
+  }
+
+  if (delta.sheetPlans.length === 0) {
+    fs.copyFileSync(sourcePath, outputPath);
+    return { mode: 'noop-copy', changedCells: 0, changedSheets: [], sampleRefs: [] };
+  }
+
+  applyLosslessOoxmlPatch(sourcePath, outputPath, delta.sheetPlans);
+  return {
+    mode: 'lossless-ooxml-patch',
+    changedCells: delta.totalChangedCells,
+    changedSheets: delta.changedSheets,
+    sampleRefs: delta.sampleRefs,
+  };
 }
 
 async function writeWorkbookDataToXlsx(workbookData, outputPath) {
@@ -963,7 +1067,18 @@ async function readTableFile(targetPath) {
   };
 }
 
-async function saveTableFile(targetPath, workbookData, { backupsDir, dshHome } = {}) {
+async function saveTableFile(
+  targetPath,
+  workbookData,
+  {
+    backupsDir,
+    tablesCacheDir,
+    dshHome,
+    expectedMtimeMs = 0,
+    baseWorkbookData = null,
+    forceMode = '',
+  } = {},
+) {
   const filePath = path.resolve(String(targetPath || '').trim());
   if (!filePath) throw new Error('保存失败：缺少目标文件路径');
   const ext = path.extname(filePath).toLowerCase();
@@ -971,53 +1086,167 @@ async function saveTableFile(targetPath, workbookData, { backupsDir, dshHome } =
     throw new Error(`不支持保存为 ${ext} 格式`);
   }
 
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
+  const mutexRoot = tablesCacheDir || dshHome || backupsDir || '';
+  return await withTableWriteMutex(mutexRoot, filePath, 'univer-editor-save', async () => {
+    const dir = path.dirname(filePath);
+    fs.mkdirSync(dir, { recursive: true });
 
-  // 1. 修改前自动快照备份
-  const backupPath = createBackupSnapshot(filePath, { backupsDir, dshHome });
+    const fileExists = fs.existsSync(filePath);
+    const beforeStat = fileExists ? fs.statSync(filePath) : null;
+    const expMtime = Number(expectedMtimeMs || 0);
+    const diskChangedExternally = Boolean(
+      beforeStat && expMtime > 0 && Math.abs(beforeStat.mtimeMs - expMtime) > 10,
+    );
 
-  // 2. 同目录临时文件写入
-  const tempPath = path.join(dir, `.xiahua-save-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}${ext}`);
-  try {
-    if (ext === '.csv' || ext === '.tsv') {
-      writeWorkbookDataToCsv(workbookData, tempPath, ext, filePath);
-    } else {
-      await writeWorkbookDataLosslessOrFallback(workbookData, filePath, tempPath, ext);
+    let precomputedDelta = null;
+    let csvWorkbookToWrite = workbookData;
+    let mergedWithExternal = false;
+    let preservedExternalCells = 0;
+
+    if (fileExists && baseWorkbookData) {
+      precomputedDelta = extractWorkbookDelta(baseWorkbookData, workbookData);
     }
 
-    // 3. 写后完整性校验
-    await verifyWrittenFile(tempPath, ext);
-
-    // 4. 原子替换目标文件
-    try {
-      fs.renameSync(tempPath, filePath);
-    } catch (renameErr) {
-      if (renameErr && (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY')) {
-        throw new Error('目标表格正被 Excel 或其他程序占用，请先关闭后重试保存');
+    if (diskChangedExternally && forceMode !== 'overwrite-all') {
+      if (!baseWorkbookData) {
+        return {
+          ok: false,
+          conflict: 'DISK_CHANGED_NO_BASE',
+          filePath,
+          fileName: path.basename(filePath),
+          diskMtimeMs: beforeStat.mtimeMs,
+          expectedMtimeMs: expMtime,
+          message: `保存已暂停：磁盘上的「${path.basename(filePath)}」已被外部修改，请选择以当前画面覆盖保存或重新加载磁盘最新版。`,
+        };
       }
-      // 某些卷上覆盖重命名需 copy + unlink 兜底
-      fs.copyFileSync(tempPath, filePath);
-      fs.rmSync(tempPath, { force: true });
-    }
-  } catch (err) {
-    try {
-      if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
-    } catch {
-      // ignore cleanup error
-    }
-    throw err;
-  }
 
-  const st = fs.statSync(filePath);
-  return {
-    filePath,
-    fileName: path.basename(filePath),
-    mtimeMs: st.mtimeMs,
-    size: st.size,
-    backupPath,
-    savedAt: Date.now(),
-  };
+      const diskWb = ext === '.csv' || ext === '.tsv'
+        ? readCsvToWorkbookData(filePath, ext)
+        : await readXlsxToWorkbookData(filePath);
+      const diskDelta = extractWorkbookDelta(baseWorkbookData, diskWb);
+
+      if (!precomputedDelta.sameTopology || !diskDelta.sameTopology) {
+        return {
+          ok: false,
+          conflict: 'DISK_CHANGED_STRUCTURAL',
+          filePath,
+          fileName: path.basename(filePath),
+          diskMtimeMs: beforeStat.mtimeMs,
+          expectedMtimeMs: expMtime,
+          message: `保存已暂停：磁盘文件与当前工作台的 Sheet 页签或合并单元格结构同时发生变动，无法自动无损合并。请选择以当前工作台为准覆盖或重新加载磁盘最新版。`,
+        };
+      }
+
+      // 逐单元格三方比对：检测是否改到了同一个单元格且值不一致
+      const collisions = [];
+      for (const [cellKey, myEdit] of precomputedDelta.cellMap.entries()) {
+        const diskEdit = diskDelta.cellMap.get(cellKey);
+        if (diskEdit && !comparableCellsEqual(myEdit.curNorm, diskEdit.curNorm)) {
+          collisions.push({
+            sheet: myEdit.sheetName,
+            cellRef: myEdit.cellRef,
+            row: myEdit.row,
+            col: myEdit.col,
+            baseValue: formatComparableDisplay(myEdit.baseNorm),
+            myValue: formatComparableDisplay(myEdit.curNorm),
+            diskValue: formatComparableDisplay(diskEdit.curNorm),
+          });
+        }
+      }
+
+      if (collisions.length > 0 && forceMode !== 'overwrite-conflicts') {
+        return {
+          ok: false,
+          conflict: 'CELL_CONFLICT',
+          filePath,
+          fileName: path.basename(filePath),
+          diskMtimeMs: beforeStat.mtimeMs,
+          expectedMtimeMs: expMtime,
+          myChangedCells: precomputedDelta.totalChangedCells,
+          diskChangedCells: diskDelta.totalChangedCells,
+          totalConflicts: collisions.length,
+          conflicts: collisions.slice(0, 15),
+          message: `检测到同格编辑冲突：磁盘上的「${path.basename(filePath)}」刚被外部/AI 更新，且有 ${collisions.length} 个单元格与你的本地修改冲突。`,
+        };
+      }
+
+      // 无同格冲突（或用户明确选择 overwrite-conflicts 以我的冲突格为准）：
+      // 仅将 precomputedDelta（策划相对打开基线改过的单元格）打到最新磁盘文件上，100% 保留外部/AI 在其他行上的修改！
+      mergedWithExternal = diskDelta.totalChangedCells > 0;
+      preservedExternalCells = Math.max(0, diskDelta.totalChangedCells - collisions.length);
+      if (ext === '.csv' || ext === '.tsv') {
+        csvWorkbookToWrite = applyCellPlansOntoWorkbookData(diskWb, precomputedDelta.sheetPlans);
+      }
+    }
+
+    // 1. 修改前自动快照备份
+    const backupPath = createBackupSnapshot(filePath, { backupsDir, dshHome });
+
+    // 2. 同目录临时文件写入
+    const tempPath = path.join(dir, `.xiahua-save-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}${ext}`);
+    let writeMeta = {
+      mode: ext === '.csv' || ext === '.tsv' ? 'csv-write' : 'lossless-ooxml-patch',
+      changedCells: precomputedDelta ? precomputedDelta.totalChangedCells : 0,
+      changedSheets: precomputedDelta ? precomputedDelta.changedSheets : [],
+      sampleRefs: precomputedDelta ? precomputedDelta.sampleRefs : [],
+    };
+
+    try {
+      if (ext === '.csv' || ext === '.tsv') {
+        writeWorkbookDataToCsv(csvWorkbookToWrite, tempPath, ext, filePath);
+      } else {
+        const deltaToUse = forceMode === 'overwrite-all' ? null : precomputedDelta;
+        writeMeta = await writeWorkbookDataLosslessOrFallback(workbookData, filePath, tempPath, ext, deltaToUse);
+      }
+
+      // 3. 写后完整性校验
+      await verifyWrittenFile(tempPath, ext);
+
+      // 4. 原子替换目标文件
+      try {
+        fs.renameSync(tempPath, filePath);
+      } catch (renameErr) {
+        if (renameErr && (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY')) {
+          throw new Error('目标表格正被 Excel 或其他程序占用，请先关闭后重试保存');
+        }
+        // 某些卷上覆盖重命名需 copy + unlink 兜底
+        fs.copyFileSync(tempPath, filePath);
+        fs.rmSync(tempPath, { force: true });
+      }
+    } catch (err) {
+      try {
+        if (fs.existsSync(tempPath)) fs.rmSync(tempPath, { force: true });
+      } catch {
+        // ignore cleanup error
+      }
+      throw err;
+    }
+
+    const st = fs.statSync(filePath);
+    let reloadedWorkbookData = null;
+    if (mergedWithExternal) {
+      reloadedWorkbookData = ext === '.csv' || ext === '.tsv'
+        ? readCsvToWorkbookData(filePath, ext)
+        : await readXlsxToWorkbookData(filePath);
+    }
+
+    return {
+      ok: true,
+      filePath,
+      fileName: path.basename(filePath),
+      mtimeMs: st.mtimeMs,
+      size: st.size,
+      backupPath,
+      savedAt: Date.now(),
+      mode: writeMeta.mode,
+      changedCells: writeMeta.changedCells,
+      changedSheets: writeMeta.changedSheets,
+      sampleRefs: writeMeta.sampleRefs,
+      mergedWithExternal,
+      preservedExternalCells,
+      reloadedWorkbookData,
+    };
+  });
 }
 
 module.exports = {

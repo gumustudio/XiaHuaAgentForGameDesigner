@@ -139,20 +139,39 @@ interface InMemoryInvertedIndex {
 export class CrossTableIndexEngine {
   private readonly tablesCacheDir: string
   private readonly byFolder = new Map<string, InMemoryInvertedIndex>()
-  /** 记录 AI 最近一次通过查表/检视看到的磁盘 mtimeMs，用于乐观并发基线兜底 */
-  private readonly observedBaselines = new Map<string, number>()
+  /** 按会话（SessionId）隔离记录 AI 最近一次通过查表/检视看到的磁盘 mtimeMs，杜绝跨会话基线污染与无基线盲改 */
+  private readonly observedBaselinesBySession = new Map<string, Map<string, number>>()
 
   constructor(tablesCacheDir: string) {
     this.tablesCacheDir = tablesCacheDir
   }
 
-  recordObservedBaseline(absPath: string, mtimeMs: number): void {
-    if (!absPath || !Number.isFinite(mtimeMs) || mtimeMs <= 0) return
-    this.observedBaselines.set(normalizePathKey(absPath), mtimeMs)
+  private normalizeSessionScope(sessionId?: string): string {
+    const clean = typeof sessionId === 'string' ? sessionId.trim() : ''
+    return clean || '__default__'
   }
 
-  getObservedBaseline(absPath: string): number | undefined {
-    return this.observedBaselines.get(normalizePathKey(absPath))
+  recordObservedBaseline(absPath: string, mtimeMs: number, sessionId?: string): void {
+    if (!absPath || !Number.isFinite(mtimeMs) || mtimeMs <= 0) return
+    const scope = this.normalizeSessionScope(sessionId)
+    let bucket = this.observedBaselinesBySession.get(scope)
+    if (!bucket) {
+      bucket = new Map<string, number>()
+      this.observedBaselinesBySession.set(scope, bucket)
+      // 限制缓存的会话桶数量上限，防止长驻内存膨胀
+      if (this.observedBaselinesBySession.size > 64) {
+        const oldestKey = this.observedBaselinesBySession.keys().next().value
+        if (oldestKey && oldestKey !== scope) {
+          this.observedBaselinesBySession.delete(oldestKey)
+        }
+      }
+    }
+    bucket.set(normalizePathKey(absPath), mtimeMs)
+  }
+
+  getObservedBaseline(absPath: string, sessionId?: string): number | undefined {
+    const scope = this.normalizeSessionScope(sessionId)
+    return this.observedBaselinesBySession.get(scope)?.get(normalizePathKey(absPath))
   }
 
   private indexCachePath(folder: string): string {
@@ -455,7 +474,7 @@ export class CrossTableIndexEngine {
   async investigate(
     folder: string,
     rawQuery: string,
-    options: { ignoredKeywords?: readonly string[]; maxHits?: number } = {},
+    options: { ignoredKeywords?: readonly string[]; maxHits?: number; sessionId?: string } = {},
   ): Promise<InvestigateResult> {
     const startedAt = performance.now()
     const query = String(rawQuery || '').trim()
@@ -469,9 +488,9 @@ export class CrossTableIndexEngine {
     const primaryHits = (store.pkMap.get(needle) ?? []).slice(0, maxHits)
     const referenceHits = (store.refMap.get(needle) ?? []).slice(0, maxHits)
 
-    // 记录命中文件的乐观基线 mtimeMs
+    // 按当前会话记录命中文件的乐观基线 mtimeMs
     for (const h of [...primaryHits, ...referenceHits]) {
-      this.recordObservedBaseline(h.absPath, h.fileMtimeMs)
+      this.recordObservedBaseline(h.absPath, h.fileMtimeMs, options.sessionId)
     }
 
     const seenKeys = new Set<string>(
@@ -514,7 +533,7 @@ export class CrossTableIndexEngine {
             summary: rowRec.summary,
             fileMtimeMs: file.mtimeMs,
           })
-          this.recordObservedBaseline(file.absPath, file.mtimeMs)
+          this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
           if (keywordHits.length >= maxHits) break outer
         }
       }
@@ -536,12 +555,12 @@ export class CrossTableIndexEngine {
   async inspectSchema(
     folder: string,
     tableRef: string,
-    options: { sheet?: string; ignoredKeywords?: readonly string[] } = {},
+    options: { sheet?: string; ignoredKeywords?: readonly string[]; sessionId?: string } = {},
   ) {
     const startedAt = performance.now()
     const { store } = await this.ensureSynced(folder, options.ignoredKeywords ?? [])
     const file = this.resolveTableFile(store, tableRef)
-    this.recordObservedBaseline(file.absPath, file.mtimeMs)
+    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
 
     const targetSheets = options.sheet
       ? file.sheets.filter((s) => s.schema.sheetName.toLowerCase() === options.sheet!.trim().toLowerCase())
@@ -589,12 +608,13 @@ export class CrossTableIndexEngine {
       limit?: number
       offset?: number
       ignoredKeywords?: readonly string[]
+      sessionId?: string
     } = {},
   ) {
     const startedAt = performance.now()
     const { store } = await this.ensureSynced(folder, options.ignoredKeywords ?? [])
     const file = this.resolveTableFile(store, tableRef)
-    this.recordObservedBaseline(file.absPath, file.mtimeMs)
+    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
 
     let targetSheet: IndexedSheetRecord | undefined
     if (options.sheet) {

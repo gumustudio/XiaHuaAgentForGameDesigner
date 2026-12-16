@@ -20,6 +20,7 @@ import {
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { checkEditorTableLock, checkExternalFileLock } from './lock-reader.ts'
 import { applyLosslessOoxmlPatch } from '../../scripts/ooxml-lossless-writer.ts'
+import { withTableWriteMutex } from '../../scripts/table-concurrency.ts'
 import type { SheetColumnDef } from './spreadsheet-loader.ts'
 import {
   coerceCellWriteValue,
@@ -62,6 +63,7 @@ export interface TableEditCloneOp {
 export interface TableEditRequest {
   readonly table: string
   readonly sheet?: string
+  readonly sessionId?: string
   readonly expectedMtimeMs?: number
   readonly forceOverwriteEditorDirty?: boolean
   readonly updates?: readonly TableEditUpdateOp[]
@@ -72,7 +74,7 @@ export interface TableEditRequest {
 
 export interface TableEditConflictResult {
   readonly ok: false
-  readonly conflict: 'EDITOR_DIRTY' | 'STALE_BASELINE' | 'EXTERNAL_LOCK'
+  readonly conflict: 'EDITOR_DIRTY' | 'STALE_BASELINE' | 'UNREAD_BASELINE' | 'EXTERNAL_LOCK'
   readonly message: string
   readonly filePath: string
   readonly fileName: string
@@ -100,6 +102,16 @@ export interface TableEditSuccessResult {
 
 export type TableEditResult = TableEditSuccessResult | TableEditConflictResult
 
+export interface UndoCellPatchItem {
+  readonly row: number
+  readonly colIndex: number
+  readonly colLetter: string
+  readonly colKey: string
+  readonly oldText: string
+  readonly newText: string
+  readonly oldCoerced: string | number | boolean | null
+}
+
 export interface EditHistoryRecord {
   readonly editId: string
   readonly filePath: string
@@ -108,6 +120,9 @@ export interface EditHistoryRecord {
   readonly sheet: string
   readonly backupPath: string
   readonly createdAt: string
+  readonly afterMtimeMs?: number
+  readonly hadRowAdditions?: boolean
+  readonly undoCells?: readonly UndoCellPatchItem[]
   readonly affectedRowCount: number
   readonly totalCellChanges: number
   reverted: boolean
@@ -194,60 +209,81 @@ export class SafeTableEditorService {
       throw new Error('未提供任何修改操作（请至少传入 updates、appendRows 或 cloneRows 之一）')
     }
 
-    // ── Gate 1：Univer 编辑器未保存脏状态协同锁（硬性拦截） ───────────────────
-    const editorLock = checkEditorTableLock(this.tablesCacheDir, targetPath)
-    if (editorLock?.isDirty && !req.forceOverwriteEditorDirty) {
-      return {
-        ok: false,
-        conflict: 'EDITOR_DIRTY',
-        filePath: targetPath,
-        fileName: fileRec.fileName,
-        relPath: fileRec.relPath,
-        sheet: req.sheet,
-        message: `写入已拦截：策划表格「${fileRec.fileName}」当前正在表格编辑器中打开且存在未保存修改（isDirty: true）。为防止冲掉策划手头编辑，本次未落盘。`,
-        hint: '请主动向策划确认（建议使用 ask_user_question 或明确提示）：1) 请策划先切换到「表格」页按 Ctrl+S 保存后再重试；2) 或由策划明确同意放弃编辑器内未保存修改后，再带 forceOverwriteEditorDirty=true 重新写入。',
+    return await withTableWriteMutex(this.tablesCacheDir, targetPath, 'ai-table-edit', async (): Promise<TableEditResult> => {
+      // ── Gate 1：Univer 编辑器未保存脏状态或正在输入单元格协同锁（硬性拦截） ──
+      const editorLock = checkEditorTableLock(this.tablesCacheDir, targetPath)
+      if ((editorLock?.isDirty || editorLock?.isEditing) && !req.forceOverwriteEditorDirty) {
+        const isMidTyping = Boolean(editorLock?.isEditing && !editorLock?.isDirty)
+        const cellHint = editorLock?.editingCellRef ? `（当前输入格：${editorLock.editingCellRef}）` : ''
+        return {
+          ok: false,
+          conflict: 'EDITOR_DIRTY',
+          filePath: targetPath,
+          fileName: fileRec.fileName,
+          relPath: fileRec.relPath,
+          sheet: req.sheet,
+          message: isMidTyping
+            ? `写入已拦截：策划当前正在表格编辑器中输入「${fileRec.fileName}」的单元格内容${cellHint}（尚未按回车提交）。为防止打断输入与吞字，本次未落盘。`
+            : `写入已拦截：策划表格「${fileRec.fileName}」当前正在表格编辑器中打开且存在未保存修改（isDirty: true）。为防止冲掉策划手头编辑，本次未落盘。`,
+          hint: '请主动向策划确认（建议使用 ask_user_question 或明确提示）：1) 请策划先切换到「表格」页完成输入并按 Ctrl+S 保存后再重试；2) 或由策划明确同意放弃编辑器内未保存修改后，再带 forceOverwriteEditorDirty=true 重新写入。',
+        }
       }
-    }
 
-    // ── Gate 2：乐观基线校验（防思考期间磁盘过期覆盖） ───────────────────────
-    const currentStat = statSync(targetPath)
-    const baselineMtime =
-      typeof req.expectedMtimeMs === 'number' && Number.isFinite(req.expectedMtimeMs) && req.expectedMtimeMs > 0
-        ? req.expectedMtimeMs
-        : this.indexEngine.getObservedBaseline(targetPath)
+      // ── Gate 2：会话级强制「先读后改」+ 乐观基线 mtimeMs 校验 ────────────────
+      const currentStat = statSync(targetPath)
+      const explicitBaseline =
+        typeof req.expectedMtimeMs === 'number' && Number.isFinite(req.expectedMtimeMs) && req.expectedMtimeMs > 0
+          ? req.expectedMtimeMs
+          : undefined
+      const sessionBaseline = this.indexEngine.getObservedBaseline(targetPath, req.sessionId)
+      const baselineMtime = explicitBaseline ?? sessionBaseline
 
-    if (baselineMtime && Math.abs(currentStat.mtimeMs - baselineMtime) > 10) {
-      return {
-        ok: false,
-        conflict: 'STALE_BASELINE',
-        filePath: targetPath,
-        fileName: fileRec.fileName,
-        relPath: fileRec.relPath,
-        sheet: req.sheet,
-        diskMtimeMs: currentStat.mtimeMs,
-        expectedMtimeMs: baselineMtime,
-        message: `写入已拦截：表格「${fileRec.fileName}」自上次读取后已被磁盘更新（基准 mtimeMs=${Math.round(baselineMtime)}，当前磁盘 mtimeMs=${Math.round(currentStat.mtimeMs)}）。`,
-        hint: '请先重新调用 xiahua_table_query 读取最新行数据核对后再执行修改。',
+      if (!baselineMtime) {
+        return {
+          ok: false,
+          conflict: 'UNREAD_BASELINE',
+          filePath: targetPath,
+          fileName: fileRec.fileName,
+          relPath: fileRec.relPath,
+          sheet: req.sheet,
+          diskMtimeMs: currentStat.mtimeMs,
+          message: `写入已拦截：当前对话尚未读取过表格「${fileRec.fileName}」的最新磁盘数据（可能是重启续聊或跨会话未先查表）。为防止凭历史旧记忆覆盖最新数据，必须先查后改。`,
+          hint: '请先调用 xiahua_table_query 读取目标 Sheet 与目标行的最新数据核对后，再调用 xiahua_table_edit 执行修改。',
+        }
       }
-    }
 
-    // ── Gate 3：外部 Excel / WPS 占用检测 ────────────────────────────────────
-    const extLock = checkExternalFileLock(targetPath)
-    if (extLock.locked) {
-      return {
-        ok: false,
-        conflict: 'EXTERNAL_LOCK',
-        filePath: targetPath,
-        fileName: fileRec.fileName,
-        relPath: fileRec.relPath,
-        sheet: req.sheet,
-        message: `写入已拦截：${extLock.reason}`,
-        hint: '请提醒策划先关闭外部 Excel / WPS 中打开的该文件，然后重试。',
+      if (Math.abs(currentStat.mtimeMs - baselineMtime) > 10) {
+        return {
+          ok: false,
+          conflict: 'STALE_BASELINE',
+          filePath: targetPath,
+          fileName: fileRec.fileName,
+          relPath: fileRec.relPath,
+          sheet: req.sheet,
+          diskMtimeMs: currentStat.mtimeMs,
+          expectedMtimeMs: baselineMtime,
+          message: `写入已拦截：表格「${fileRec.fileName}」自上次读取后已被磁盘更新（基准 mtimeMs=${Math.round(baselineMtime)}，当前磁盘 mtimeMs=${Math.round(currentStat.mtimeMs)}，可能策划刚刚在表格工作台保存了新修改）。`,
+          hint: '请先重新调用 xiahua_table_query 读取最新行数据核对后再执行修改。',
+        }
       }
-    }
 
-    // 解析目标 Sheet 结构与数据
-    const sheets = await readTableMatrices(targetPath)
+      // ── Gate 3：外部 Excel / WPS 占用检测 ────────────────────────────────────
+      const extLock = checkExternalFileLock(targetPath)
+      if (extLock.locked) {
+        return {
+          ok: false,
+          conflict: 'EXTERNAL_LOCK',
+          filePath: targetPath,
+          fileName: fileRec.fileName,
+          relPath: fileRec.relPath,
+          sheet: req.sheet,
+          message: `写入已拦截：${extLock.reason}`,
+          hint: '请提醒策划先关闭外部 Excel / WPS 中打开的该文件，然后重试。',
+        }
+      }
+
+      // 解析目标 Sheet 结构与数据
+      const sheets = await readTableMatrices(targetPath)
     let targetMatrix = req.sheet
       ? sheets.find((s) => s.sheetName.toLowerCase() === req.sheet!.trim().toLowerCase())
       : sheets.find((s) => !ignoredKeywords.some((kw) => kw && s.sheetName.toLowerCase().includes(kw.toLowerCase()))) ?? sheets[0]
@@ -546,111 +582,285 @@ export class SafeTableEditorService {
       throw err
     }
 
-    const newStat = statSync(targetPath)
-    this.indexEngine.recordObservedBaseline(targetPath, newStat.mtimeMs)
-    // 立即增量刷新索引，保证后续查询毫秒同步
-    await this.indexEngine.ensureSynced(excelFolder, ignoredKeywords).catch(() => {})
+      const undoCells: UndoCellPatchItem[] = resolvedUpdates.flatMap((u) =>
+        u.fields.map((f) => {
+          const oldText = (targetMatrix.rows[u.rowNum - 1]?.[f.col.colIndex] ?? '').trim()
+          return {
+            row: u.rowNum,
+            colIndex: f.col.colIndex,
+            colLetter: f.col.colLetter,
+            colKey: f.col.key,
+            oldText,
+            newText: f.newText,
+            oldCoerced: oldText === '' ? null : coerceCellWriteValue(oldText, f.col),
+          }
+        }),
+      )
 
-    // 写入可追溯历史，支持卡片「一键撤回」
-    const history = this.readHistory()
-    history.push({
-      editId,
-      filePath: targetPath,
-      fileName: fileRec.fileName,
-      relPath: fileRec.relPath,
-      sheet: schema.sheetName,
-      backupPath,
-      createdAt: new Date().toISOString(),
-      affectedRowCount: affectedRows.size,
-      totalCellChanges: changes.length,
-      reverted: false,
+      const newStat = statSync(targetPath)
+      this.indexEngine.recordObservedBaseline(targetPath, newStat.mtimeMs, req.sessionId)
+      // 立即增量刷新索引，保证后续查询毫秒同步
+      await this.indexEngine.ensureSynced(excelFolder, ignoredKeywords).catch(() => {})
+
+      // 写入可追溯历史，支持卡片「安全精准撤回」
+      const history = this.readHistory()
+      history.push({
+        editId,
+        filePath: targetPath,
+        fileName: fileRec.fileName,
+        relPath: fileRec.relPath,
+        sheet: schema.sheetName,
+        backupPath,
+        createdAt: new Date().toISOString(),
+        afterMtimeMs: newStat.mtimeMs,
+        hadRowAdditions: resolvedAppends.length > 0 || resolvedClones.length > 0,
+        undoCells,
+        affectedRowCount: affectedRows.size,
+        totalCellChanges: changes.length,
+        reverted: false,
+      })
+      this.writeHistory(history)
+
+      const MAX_DIFF_PREVIEW = 40
+      return {
+        ok: true,
+        editId,
+        filePath: targetPath,
+        fileName: fileRec.fileName,
+        relPath: fileRec.relPath,
+        sheet: schema.sheetName,
+        affectedRowCount: affectedRows.size,
+        totalCellChanges: changes.length,
+        backupPath,
+        newMtimeMs: newStat.mtimeMs,
+        changes: changes.slice(0, MAX_DIFF_PREVIEW),
+        truncatedChanges: changes.length > MAX_DIFF_PREVIEW,
+      }
     })
-    this.writeHistory(history)
-
-    const MAX_DIFF_PREVIEW = 40
-    return {
-      ok: true,
-      editId,
-      filePath: targetPath,
-      fileName: fileRec.fileName,
-      relPath: fileRec.relPath,
-      sheet: schema.sheetName,
-      affectedRowCount: affectedRows.size,
-      totalCellChanges: changes.length,
-      backupPath,
-      newMtimeMs: newStat.mtimeMs,
-      changes: changes.slice(0, MAX_DIFF_PREVIEW),
-      truncatedChanges: changes.length > MAX_DIFF_PREVIEW,
-    }
   }
 
-  /** 一键撤回指定 editId 的表格修改（从备份原子恢复，并同样校验编辑器脏锁与外部占用）。 */
+  /**
+   * 安全撤回指定 editId 的表格修改：
+   * - 若磁盘自该次修改后未被任何人或后续操作改过（mtimeMs 吻合），直接从备份原子恢复；
+   * - 若此后策划在 Univer 改了其他行并保存（或 AI 执行了后续其他行修改）：
+   *   1) 若本次修改为纯单元格更新且目标格未被后续二次覆写，执行「外科手术级反向单元格撤回」，100% 保留后续所有其他行修改！
+   *   2) 若目标格已被后续二次修改或涉及增删行偏移，默认硬性暂停并返回 `SUBSEQUENT_EDITS_EXIST` 提醒用户，绝不静默抹掉后续心血。
+   */
   async revertEdit(
     editId: string,
-    options: { excelFolder?: string; ignoredKeywords?: readonly string[]; forceOverwriteEditorDirty?: boolean } = {},
-  ): Promise<{ ok: true; editId: string; filePath: string; fileName: string; sheet: string; restoredMtimeMs: number } | { ok: false; conflict?: string; error: string }> {
+    options: {
+      excelFolder?: string
+      ignoredKeywords?: readonly string[]
+      forceOverwriteEditorDirty?: boolean
+      forceFullBackupRestore?: boolean
+    } = {},
+  ): Promise<
+    | {
+        ok: true
+        editId: string
+        filePath: string
+        fileName: string
+        sheet: string
+        restoredMtimeMs: number
+        revertMode: 'exact-backup' | 'surgical-cell-revert' | 'forced-full-backup'
+        preservedSubsequentEdits: boolean
+      }
+    | { ok: false; conflict?: string; canForceFullRestore?: boolean; error: string }
+  > {
     const cleanId = String(editId || '').trim()
     if (!cleanId) return { ok: false, error: '缺少 editId 参数' }
 
-    const history = this.readHistory()
-    const record = history.find((r) => r.editId === cleanId)
-    if (!record) return { ok: false, error: `未找到修改记录（${cleanId}）` }
-    if (record.reverted) return { ok: false, error: '本次修改已经撤回过，无需重复撤回' }
-    if (!record.backupPath || !existsSync(record.backupPath)) {
-      return { ok: false, error: '备份文件已不存在，无法撤回' }
-    }
+    const initHistory = this.readHistory()
+    const initRecord = initHistory.find((r) => r.editId === cleanId)
+    if (!initRecord) return { ok: false, error: `未找到修改记录（${cleanId}）` }
 
-    const editorLock = checkEditorTableLock(this.tablesCacheDir, record.filePath)
-    if (editorLock?.isDirty && !options.forceOverwriteEditorDirty) {
-      return {
-        ok: false,
-        conflict: 'EDITOR_DIRTY',
-        error: `表格「${record.fileName}」在编辑器中存在未保存修改，请先保存或关闭后再撤回（防止冲掉当前编辑）。`,
+    return await withTableWriteMutex(this.tablesCacheDir, initRecord.filePath, 'ai-table-revert', async () => {
+      const history = this.readHistory()
+      const record = history.find((r) => r.editId === cleanId)
+      if (!record) return { ok: false, error: `未找到修改记录（${cleanId}）` }
+      if (record.reverted) return { ok: false, error: '本次修改已经撤回过，无需重复撤回' }
+      if (!record.backupPath || !existsSync(record.backupPath)) {
+        return { ok: false, error: '备份文件已不存在，无法撤回' }
       }
-    }
 
-    const extLock = checkExternalFileLock(record.filePath)
-    if (extLock.locked) {
-      return {
-        ok: false,
-        conflict: 'EXTERNAL_LOCK',
-        error: extLock.reason || '目标表格正被外部程序占用，无法撤回。',
-      }
-    }
-
-    const ext = extname(record.filePath).toLowerCase()
-    const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
-    try {
-      copyFileSync(record.backupPath, tmpRestore)
-      renameSync(tmpRestore, record.filePath)
-    } catch (err) {
-      if (existsSync(tmpRestore)) {
-        try {
-          unlinkSync(tmpRestore)
-        } catch {
-          // ignore
+      const editorLock = checkEditorTableLock(this.tablesCacheDir, record.filePath)
+      if ((editorLock?.isDirty || editorLock?.isEditing) && !options.forceOverwriteEditorDirty) {
+        return {
+          ok: false,
+          conflict: 'EDITOR_DIRTY',
+          error: editorLock?.isEditing && !editorLock?.isDirty
+            ? `表格「${record.fileName}」当前正在编辑器中输入单元格内容，请先完成输入并保存后再撤回。`
+            : `表格「${record.fileName}」在编辑器中存在未保存修改，请先保存或关闭后再撤回（防止冲掉当前编辑）。`,
         }
       }
-      return { ok: false, error: `撤回恢复失败：${err instanceof Error ? err.message : String(err)}` }
-    }
 
-    const st = statSync(record.filePath)
-    this.indexEngine.recordObservedBaseline(record.filePath, st.mtimeMs)
-    if (options.excelFolder) {
-      await this.indexEngine.ensureSynced(options.excelFolder, options.ignoredKeywords ?? []).catch(() => {})
-    }
+      const extLock = checkExternalFileLock(record.filePath)
+      if (extLock.locked) {
+        return {
+          ok: false,
+          conflict: 'EXTERNAL_LOCK',
+          error: extLock.reason || '目标表格正被外部程序占用，无法撤回。',
+        }
+      }
 
-    record.reverted = true
-    record.revertedAt = new Date().toISOString()
-    this.writeHistory(history)
+      const ext = extname(record.filePath).toLowerCase()
+      const fileExists = existsSync(record.filePath)
+      const currentStat = fileExists ? statSync(record.filePath) : null
+      const untouchedSinceEdit = Boolean(
+        currentStat
+        && typeof record.afterMtimeMs === 'number'
+        && record.afterMtimeMs > 0
+        && Math.abs(currentStat.mtimeMs - record.afterMtimeMs) <= 10,
+      )
 
-    return {
-      ok: true,
-      editId: record.editId,
-      filePath: record.filePath,
-      fileName: record.fileName,
-      sheet: record.sheet,
-      restoredMtimeMs: st.mtimeMs,
-    }
+      let revertMode: 'exact-backup' | 'surgical-cell-revert' | 'forced-full-backup' = 'exact-backup'
+      let preservedSubsequentEdits = false
+
+      if (untouchedSinceEdit || !fileExists) {
+        // 情况 A：此后文件未被任何外部/后续操作修改，整表备份还原 100% 精确无损
+        const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
+        try {
+          copyFileSync(record.backupPath, tmpRestore)
+          renameSync(tmpRestore, record.filePath)
+        } catch (err) {
+          if (existsSync(tmpRestore)) {
+            try { unlinkSync(tmpRestore) } catch { /* ignore */ }
+          }
+          return { ok: false, error: `撤回恢复失败：${err instanceof Error ? err.message : String(err)}` }
+        }
+      } else if (options.forceFullBackupRestore) {
+        // 情况 B：用户明确知晓风险并点击强制整表回退（回退前先把当前最新磁盘状态备份一份兜底！）
+        revertMode = 'forced-full-backup'
+        const preForceBackup = join(this.backupsDir, `pre_force_revert_${makeEditId()}_${sanitizeBaseName(basename(record.filePath, ext))}${ext}`)
+        try {
+          mkdirSync(this.backupsDir, { recursive: true })
+          copyFileSync(record.filePath, preForceBackup)
+        } catch { /* ignore */ }
+
+        const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
+        try {
+          copyFileSync(record.backupPath, tmpRestore)
+          renameSync(tmpRestore, record.filePath)
+        } catch (err) {
+          if (existsSync(tmpRestore)) {
+            try { unlinkSync(tmpRestore) } catch { /* ignore */ }
+          }
+          return { ok: false, error: `强制回退失败：${err instanceof Error ? err.message : String(err)}` }
+        }
+      } else {
+        // 情况 C：文件在此后已被人或后续操作修改保存过！尝试执行「外科手术级反向单元格补丁」以保护后续其他行改动
+        const canAttemptSurgical =
+          !record.hadRowAdditions
+          && Array.isArray(record.undoCells)
+          && record.undoCells.length > 0
+
+        if (!canAttemptSurgical) {
+          return {
+            ok: false,
+            conflict: 'SUBSEQUENT_EDITS_EXIST',
+            canForceFullRestore: true,
+            error: `安全拦截：「${record.fileName}」在此后已被再次修改保存，且本次记录包含新增行或无单元格级回退补丁。直接还原旧备份会丢失后续修改，如需强制整表回退请点击确认按钮。`,
+          }
+        }
+
+        const liveSheets = await readTableMatrices(record.filePath)
+        const targetSheet = liveSheets.find((s) => s.sheetName.toLowerCase() === record.sheet.trim().toLowerCase())
+        if (!targetSheet) {
+          return {
+            ok: false,
+            conflict: 'SUBSEQUENT_EDITS_EXIST',
+            canForceFullRestore: true,
+            error: `安全拦截：「${record.fileName}」在此后已被修改且未找到原 Sheet「${record.sheet}」，无法自动局部撤回。`,
+          }
+        }
+
+        const overwrittenLater = record.undoCells.filter((u) => {
+          const liveVal = (targetSheet.rows[u.row - 1]?.[u.colIndex] ?? '').trim()
+          return liveVal !== u.newText && liveVal !== u.oldText
+        })
+
+        if (overwrittenLater.length > 0) {
+          const sample = overwrittenLater
+            .slice(0, 3)
+            .map((u) => `${u.colLetter}${u.row}(当前值「${(targetSheet.rows[u.row - 1]?.[u.colIndex] ?? '').trim()}」)`)
+            .join('、')
+          return {
+            ok: false,
+            conflict: 'SUBSEQUENT_EDITS_EXIST',
+            canForceFullRestore: true,
+            error: `安全拦截：「${record.fileName}」在此后已被修改，且要撤回的单元格中有 ${overwrittenLater.length} 处（${sample}）已被更新为其他新值，已阻止静默覆盖。`,
+          }
+        }
+
+        // 所有目标格均未被后续覆写：仅将本次改过的单元格反向回退为 oldValue，100% 保留后续其他行的所有修改！
+        revertMode = 'surgical-cell-revert'
+        preservedSubsequentEdits = true
+        const preSurgicalBackup = join(this.backupsDir, `pre_surgical_revert_${makeEditId()}_${sanitizeBaseName(basename(record.filePath, ext))}${ext}`)
+        mkdirSync(this.backupsDir, { recursive: true })
+        copyFileSync(record.filePath, preSurgicalBackup)
+
+        const tmpPatch = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-patch-tmp${ext}`)
+        try {
+          if (ext === '.csv' || ext === '.tsv') {
+            const delimiter = ext === '.tsv' ? '\t' : ','
+            const rawText = readFileSync(record.filePath, 'utf8')
+            const hasBom = rawText.charCodeAt(0) === 0xfeff
+            const rows = parseDelimitedText(rawText, delimiter).map((r) => [...r])
+            for (const u of record.undoCells) {
+              while (rows.length < u.row) rows.push([])
+              const rowArr = rows[u.row - 1]
+              while (rowArr.length <= u.colIndex) rowArr.push('')
+              rowArr[u.colIndex] = u.oldText
+            }
+            writeFileSync(tmpPatch, (hasBom ? '\uFEFF' : '') + serializeDelimitedRows(rows, delimiter), 'utf8')
+          } else {
+            applyLosslessOoxmlPatch(record.filePath, tmpPatch, [
+              {
+                sheetName: targetSheet.sheetName,
+                styleTemplateRow: Math.max(targetSheet.schema.dataStartRow, targetSheet.rows.length),
+                cellUpdates: record.undoCells.map((u) => ({
+                  row: u.row,
+                  col: u.colIndex + 1,
+                  value: u.oldText === '' ? null : u.oldCoerced,
+                })),
+              },
+            ])
+            const ExcelJS = loadExcelJS()
+            const verifyWb = new ExcelJS.Workbook()
+            await verifyWb.xlsx.readFile(tmpPatch)
+            if (!verifyWb.getWorksheet(targetSheet.sheetName)) {
+              throw new Error('反向补丁写后校验失败：目标 Sheet 缺失')
+            }
+          }
+          renameSync(tmpPatch, record.filePath)
+        } catch (err) {
+          if (existsSync(tmpPatch)) {
+            try { unlinkSync(tmpPatch) } catch { /* ignore */ }
+          }
+          return { ok: false, error: `局部精准撤回失败：${err instanceof Error ? err.message : String(err)}` }
+        }
+      }
+
+      const st = statSync(record.filePath)
+      this.indexEngine.recordObservedBaseline(record.filePath, st.mtimeMs)
+      if (options.excelFolder) {
+        await this.indexEngine.ensureSynced(options.excelFolder, options.ignoredKeywords ?? []).catch(() => {})
+      }
+
+      record.reverted = true
+      record.revertedAt = new Date().toISOString()
+      this.writeHistory(history)
+
+      return {
+        ok: true,
+        editId: record.editId,
+        filePath: record.filePath,
+        fileName: record.fileName,
+        sheet: record.sheet,
+        restoredMtimeMs: st.mtimeMs,
+        revertMode,
+        preservedSubsequentEdits,
+      }
+    })
   }
 }

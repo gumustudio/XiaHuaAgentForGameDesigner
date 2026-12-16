@@ -132,6 +132,16 @@
     return tablesBundlePromise;
   }
 
+  function updateTablesModeUnreadDot(unreadCount) {
+    const tablesBtn = els.modeButtons.find((btn) => btn.dataset.mode === 'tables');
+    if (!tablesBtn) return;
+    const hasUnread = Number(unreadCount || 0) > 0 && currentMode !== 'tables';
+    tablesBtn.classList.toggle('has-unread-dot', hasUnread);
+    tablesBtn.title = hasUnread
+      ? `独立表格工作台（有 ${unreadCount} 张已打开表格刚刚同步了最新磁盘修改）`
+      : '独立表格工作台（Univer）';
+  }
+
   async function ensureTablesEditorMounted() {
     if (tablesEditor) return tablesEditor;
     await loadTablesEditorAssets();
@@ -141,6 +151,7 @@
         isDark: () => document.body.hasAttribute('data-ds-dark-theme'),
         isVisible: () => currentMode === 'tables',
         openDesignTablesSettings: () => openDshSettingsTab('xiahua-design-tables'),
+        onUnreadUpdateChange: (count) => updateTablesModeUnreadDot(count),
       });
       window.__XIAHUA_TABLES_EDITOR__ = tablesEditor;
     }
@@ -190,6 +201,7 @@
       els.tablesLayer.classList.remove('is-inactive');
       els.btnSidebarFlowchart?.classList.remove('active');
       els.btnSidebarBrowser?.classList.remove('active');
+      updateTablesModeUnreadDot(0);
       void ensureTablesEditorMounted()
         .then((editor) => {
           if (!editor) return;

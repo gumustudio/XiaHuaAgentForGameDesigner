@@ -106,6 +106,15 @@
   flex: none;
 }
 
+.xte-tab-updated {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary, #2563eb);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--dsw-alias-state-business-primary, #2563eb) 22%, transparent);
+  flex: none;
+}
+
 .xte-tab-close {
   width: 20px;
   height: 20px;
@@ -396,6 +405,11 @@
 .xte-banner.is-info {
   background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
+}
+
+.xte-banner.is-conflict {
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary, #dc2626) 11%, var(--dsw-alias-bg-base));
+  color: var(--dsw-alias-state-error-primary, #b91c1c);
 }
 
 .xte-banner-actions {

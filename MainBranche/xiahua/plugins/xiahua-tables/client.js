@@ -1044,6 +1044,7 @@ window.__ModuleLoader__.load({
 
         const [reverted, setReverted] = useState(false)
         const [reverting, setReverting] = useState(false)
+        const [needForceFullRestore, setNeedForceFullRestore] = useState(false)
         const [actionMsg, setActionMsg] = useState('')
         const [actionErr, setActionErr] = useState('')
         const [expandedAll, setExpandedAll] = useState(false)
@@ -1071,24 +1072,37 @@ window.__ModuleLoader__.load({
           }
         }, [editId])
 
-        const handleRevert = useCallback(async () => {
+        const handleRevert = useCallback(async (forceFullBackupRestore = false) => {
           if (!editId || reverting || reverted) return
           setReverting(true)
           setActionErr('')
           setActionMsg('')
           try {
-            const res = await apiFetch('/revert', {
+            const rawRes = await fetch(`${API_BASE}/revert`, {
               method: 'POST',
-              body: JSON.stringify({ editId }),
+              credentials: 'same-origin',
+              headers: { 'content-type': 'application/json' },
+              body: JSON.stringify({
+                editId,
+                forceFullBackupRestore: Boolean(forceFullBackupRestore),
+              }),
             })
+            const res = await rawRes.json().catch(() => ({ ok: false, error: `HTTP ${rawRes.status}` }))
             if (res?.ok) {
               setReverted(true)
-              setActionMsg('已从备份原样撤回，编辑器将自动刷新')
+              setNeedForceFullRestore(false)
+              const successText = res.revertMode === 'surgical-cell-revert'
+                ? '已精准撤回本次单元格修改（后续其他行的修改已完整保留）'
+                : '已从备份原样撤回，编辑器将自动刷新'
+              setActionMsg(successText)
               try {
                 window.dispatchEvent(new window.CustomEvent('xiahua:table-edit-reverted', { detail: { editId } }))
               } catch { /* ignore */ }
               if (controller?.refresh) controller.refresh()
             } else {
+              if (res?.conflict === 'SUBSEQUENT_EDITS_EXIST' && res?.canForceFullRestore) {
+                setNeedForceFullRestore(true)
+              }
               setActionErr(res?.error || '撤回失败')
             }
           } catch (err) {
@@ -1114,8 +1128,9 @@ window.__ModuleLoader__.load({
         // 防冲突拦截卡片（编辑器未保存脏状态 / 过期基线 / 外部 Excel 占用）
         if (meta?.kind === 'xiahua-table-conflict') {
           const badgeMap = {
-            EDITOR_DIRTY: '编辑器存在未保存修改',
+            EDITOR_DIRTY: '编辑器存在未保存修改或正在输入',
             STALE_BASELINE: '磁盘基线已过期',
+            UNREAD_BASELINE: '当前会话尚未先读最新表',
             EXTERNAL_LOCK: '外部 Excel / WPS 占用',
           }
           const badgeText = badgeMap[meta.conflict] || meta.conflict
@@ -1274,10 +1289,23 @@ window.__ModuleLoader__.load({
                     className: `xht-diff-btn ${reverted ? 'is-disabled' : 'xht-diff-btn-danger'}`,
                     'data-xiahua-diff-revert': editId,
                     disabled: reverting || reverted,
-                    onClick: handleRevert,
+                    onClick: () => handleRevert(false),
                   },
                   reverting ? '正在撤回...' : (reverted ? '已撤回本次修改' : '一键撤回本次修改'),
                 ),
+                needForceFullRestore && !reverted
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'xht-diff-btn xht-diff-btn-danger',
+                        'data-xiahua-diff-force-revert': editId,
+                        disabled: reverting,
+                        onClick: () => handleRevert(true),
+                      },
+                      '强制整表回退（将覆盖后续改动）',
+                    )
+                  : null,
               ),
               actionMsg ? h('span', { className: 'xht-diff-feedback-ok' }, actionMsg) : null,
               actionErr ? h('span', { className: 'xht-diff-feedback-err' }, actionErr) : null,

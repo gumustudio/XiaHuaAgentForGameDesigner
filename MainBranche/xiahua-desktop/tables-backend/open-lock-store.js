@@ -56,7 +56,7 @@ function createOpenLockStore(dshHome) {
     }
   }
 
-  function syncTab({ filePath, fileName, isDirty = false, mtimeMs = 0 }) {
+  function syncTab({ filePath, fileName, isDirty = false, isEditing = false, editingCellRef = '', mtimeMs = 0 }) {
     const clean = String(filePath || '').trim();
     if (!clean) return;
     const resolved = path.resolve(clean);
@@ -67,6 +67,8 @@ function createOpenLockStore(dshHome) {
       filePath: resolved,
       fileName: String(fileName || prev?.fileName || path.basename(resolved)),
       isDirty: Boolean(isDirty),
+      isEditing: Boolean(isEditing),
+      editingCellRef: isEditing ? String(editingCellRef || '') : '',
       openedAt: prev?.openedAt || now,
       updatedAt: now,
       lastLoadedMtimeMs: Number(mtimeMs || prev?.lastLoadedMtimeMs || 0),

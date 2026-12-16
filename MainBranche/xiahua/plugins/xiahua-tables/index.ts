@@ -203,15 +203,16 @@ export function apply(ctx: any): void {
     return { profile, excelFolder, ignoredKeywords }
   }
 
-  const tablesHostService = {
+    const tablesHostService = {
     getExcelContext,
-    async investigate(query: string, maxHits = 15) {
+    getTablesCacheDir: () => tablesCacheDir,
+    async investigate(query: string, maxHits = 15, sessionId?: string) {
       const { excelFolder, ignoredKeywords } = getExcelContext()
-      return await indexEngine.investigate(excelFolder, query, { ignoredKeywords, maxHits })
+      return await indexEngine.investigate(excelFolder, query, { ignoredKeywords, maxHits, sessionId })
     },
-    async inspectSchema(tableRef: string, sheet?: string) {
+    async inspectSchema(tableRef: string, sheet?: string, sessionId?: string) {
       const { excelFolder, ignoredKeywords } = getExcelContext()
-      return await indexEngine.inspectSchema(excelFolder, tableRef, { sheet, ignoredKeywords })
+      return await indexEngine.inspectSchema(excelFolder, tableRef, { sheet, ignoredKeywords, sessionId })
     },
     async queryRows(tableRef: string, options: any = {}) {
       const { excelFolder, ignoredKeywords } = getExcelContext()
@@ -225,12 +226,13 @@ export function apply(ctx: any): void {
       }
       return res
     },
-    async revertEdit(editId: string, forceOverwriteEditorDirty = false) {
+    async revertEdit(editId: string, forceOverwriteEditorDirty = false, forceFullBackupRestore = false) {
       const { excelFolder, ignoredKeywords } = getExcelContext()
       const res = await editorService.revertEdit(editId, {
         excelFolder,
         ignoredKeywords,
         forceOverwriteEditorDirty,
+        forceFullBackupRestore,
       })
       if (res.ok && excelFolder) {
         scanCache.delete(resolve(excelFolder))
@@ -317,7 +319,8 @@ export function apply(ctx: any): void {
         const body = await readJsonBody(req)
         const editId = String(body?.editId || '').trim()
         const forceOverwriteEditorDirty = Boolean(body?.forceOverwriteEditorDirty)
-        const result = await tablesHostService.revertEdit(editId, forceOverwriteEditorDirty)
+        const forceFullBackupRestore = Boolean(body?.forceFullBackupRestore)
+        const result = await tablesHostService.revertEdit(editId, forceOverwriteEditorDirty, forceFullBackupRestore)
         sendJson(res, result.ok ? 200 : 409, result)
         return
       }

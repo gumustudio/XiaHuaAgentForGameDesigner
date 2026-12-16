@@ -21,6 +21,22 @@ function normalizePathKey(p) {
   return String(p || '').trim().replace(/\//g, '\\').toLowerCase();
 }
 
+function cloneWorkbookBaseline(wbData) {
+  if (!wbData || typeof wbData !== 'object') return null;
+  try {
+    if (typeof structuredClone === 'function') {
+      return structuredClone(wbData);
+    }
+  } catch {
+    // fallback to JSON clone
+  }
+  try {
+    return JSON.parse(JSON.stringify(wbData));
+  } catch {
+    return null;
+  }
+}
+
 function escapeHtml(str) {
   return String(str || '')
     .replace(/&/g, '&amp;')
@@ -284,16 +300,26 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   // ─── 渲染视图（Tabs / Toolbar / Banner / Empty / Recent Menu） ────────────
 
+  function emitUnreadBadge() {
+    const count = tabs.filter((t) => Boolean(t.aiUpdatedUnread)).length;
+    hooks.onUnreadUpdateChange?.(count);
+  }
+
   function renderTabs() {
     dom.tabbar.classList.toggle('xte-hidden', tabs.length === 0);
     dom.tabs.innerHTML = tabs
       .map((t) => {
         const isActive = t.key === activeKey;
+        const badgeHtml = t.dirty
+          ? '<span class="xte-tab-dirty" title="有未保存的修改"></span>'
+          : (t.aiUpdatedUnread
+              ? '<span class="xte-tab-updated" title="后台已同步 AI 或外部最新修改"></span>'
+              : '');
         return `
           <div class="xte-tab ${isActive ? 'is-active' : ''}" data-tab-key="${escapeHtml(t.key)}" title="${escapeHtml(t.filePath)}">
             ${SVG_EXCEL_FILE(15)}
             <span class="xte-tab-name">${escapeHtml(t.fileName)}</span>
-            ${t.dirty ? '<span class="xte-tab-dirty" title="有未保存的修改"></span>' : ''}
+            ${badgeHtml}
             <button type="button" class="xte-tab-close" data-tab-close="${escapeHtml(t.key)}" title="关闭标签">${SVG_CLOSE}</button>
           </div>
         `;
@@ -307,6 +333,7 @@ function createTablesEditor(mountEl, hooks = {}) {
     }
 
     dom.emptyView.classList.toggle('xte-hidden', tabs.length > 0);
+    emitUnreadBadge();
   }
 
   function renderToolbarAndBanners() {
@@ -318,13 +345,18 @@ function createTablesEditor(mountEl, hooks = {}) {
       return;
     }
 
-    // 保存状态：无改动时保持轻量静谧态，有改动时切换为 DSH 主按钮强调
-    dom.btnSave.disabled = tab.saving || !tab.dirty;
-    dom.btnSave.classList.toggle('is-dirty', Boolean(tab.dirty && !tab.saving));
+    // 保存状态：无改动时保持轻量静谧态，有改动或正在输入单元格时切换为 DSH 主按钮强调
+    const hasPendingEdit = Boolean(tab.dirty || tab.editingCell);
+    dom.btnSave.disabled = tab.saving || !hasPendingEdit;
+    dom.btnSave.classList.toggle('is-dirty', Boolean(hasPendingEdit && !tab.saving));
     dom.saveLabel.textContent = tab.saving ? '保存中...' : '保存';
-    dom.saveStatus.classList.toggle('is-dirty', tab.dirty);
+    dom.saveStatus.classList.toggle('is-dirty', hasPendingEdit);
     if (tab.saving) {
       dom.saveStatus.textContent = '正在写入...';
+    } else if (tab.pendingAutoReload && tab.editingCell) {
+      dom.saveStatus.textContent = '输入中（完成后将同步磁盘更新）';
+    } else if (tab.editingCell && !tab.dirty) {
+      dom.saveStatus.textContent = `输入中${tab.editingCellRef ? ` · ${tab.editingCellRef.split('!').pop()}` : ''} · Ctrl+S`;
     } else if (tab.dirty) {
       dom.saveStatus.textContent = '未保存 · Ctrl+S';
     } else if (tab.lastSavedAt) {
@@ -377,14 +409,36 @@ function createTablesEditor(mountEl, hooks = {}) {
       dom.matchChip.classList.add('xte-hidden');
     }
 
-    // 顶部状态提示横幅（优先级：磁盘外部冲突 > 未配置用户名引导 > .xlsm 提醒）
-    if (tab.externalNotice?.type === 'changed') {
+    // 顶部状态提示横幅（优先级：同格保存冲突 > 磁盘外部更新 > 未配置用户名引导 > .xlsm 提醒）
+    if (tab.cellConflict) {
+      const cf = tab.cellConflict;
+      const items = Array.isArray(cf.conflicts) ? cf.conflicts : [];
+      const preview = items
+        .slice(0, 3)
+        .map((c) => `${escapeHtml(c.sheet)}!${escapeHtml(c.cellRef)}（你的修改「${escapeHtml(c.myValue)}」vs 磁盘最新「${escapeHtml(c.diskValue)}」）`)
+        .join('；');
+      const more = Number(cf.totalConflicts || items.length) > 3
+        ? ` 等共 ${Number(cf.totalConflicts || items.length)} 处`
+        : '';
+      const detailText = preview
+        ? `${escapeHtml(cf.message || '检测到同格编辑冲突')}：${preview}${more}。其他未冲突行的磁盘改动在合并时会自动保留。`
+        : escapeHtml(cf.message || '磁盘文件已被外部修改，请选择保留方式。');
+      dom.banner.className = 'xte-banner is-conflict';
+      dom.banner.innerHTML = `
+        <span>${detailText}</span>
+        <div class="xte-banner-actions">
+          <button type="button" class="xte-btn xte-btn-primary" data-banner-action="force-merge-mine">以我的修改为准并合并保存</button>
+          <button type="button" class="xte-btn" data-banner-action="reload-disk">放弃本地，重载磁盘最新版</button>
+        </div>
+      `;
+    } else if (tab.externalNotice?.type === 'changed') {
       dom.banner.className = 'xte-banner';
       dom.banner.innerHTML = `
-        <span>检测到磁盘上的「${escapeHtml(tab.fileName)}」已被外部（如 AI 对话）修改，当前标签存在未保存改动。</span>
+        <span>检测到磁盘上的「${escapeHtml(tab.fileName)}」已被外部（如 AI 对话）修改。不同单元格的修改支持智能无损合并保存。</span>
         <div class="xte-banner-actions">
-          <button type="button" class="xte-btn xte-btn-primary" data-banner-action="reload-disk">从磁盘重新加载</button>
-          <button type="button" class="xte-btn" data-banner-action="dismiss-banner">保留本地编辑</button>
+          <button type="button" class="xte-btn xte-btn-primary" data-banner-action="smart-merge-save">智能合并保存 (Ctrl+S)</button>
+          <button type="button" class="xte-btn" data-banner-action="reload-disk">从磁盘重新加载</button>
+          <button type="button" class="xte-btn" data-banner-action="dismiss-banner">暂不处理</button>
         </div>
       `;
     } else if (tab.externalNotice?.type === 'deleted') {
@@ -505,6 +559,8 @@ function createTablesEditor(mountEl, hooks = {}) {
       filePath: tab.filePath,
       fileName: tab.fileName,
       isDirty: Boolean(tab.dirty),
+      isEditing: Boolean(tab.editingCell),
+      editingCellRef: String(tab.editingCellRef || ''),
       mtimeMs: Number(tab.mtimeMs || 0),
       closed: Boolean(closed),
     }).catch(() => {});
@@ -512,7 +568,7 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   // ─── 文件打开 / 重新加载 / 保存 / 关闭 ────────────────────────────────────
 
-  async function mountOrReloadTab(tab, payload, { isInitialOpen = false } = {}) {
+  async function mountOrReloadTab(tab, payload, { isInitialOpen = false, preserveUnread = false } = {}) {
     if (tab.host) {
       tab.host.dispose();
       tab.host = null;
@@ -525,17 +581,51 @@ function createTablesEditor(mountEl, hooks = {}) {
     tab.projectName = payload.projectName || tab.projectName;
     tab.mtimeMs = payload.mtimeMs || 0;
     tab.warning = payload.warning || '';
+    tab.baseWorkbookData = cloneWorkbookBaseline(payload.workbookData);
     tab.dirty = false;
+    tab.editingCell = false;
+    tab.editingCellRef = '';
+    tab.pendingAutoReload = false;
+    tab.cellConflict = null;
     tab.externalNotice = null;
+    if (!preserveUnread) {
+      tab.aiUpdatedUnread = false;
+    }
 
     tab.host = mountUniverWorkbook(tab.slotEl, payload.workbookData, {
       darkMode,
       onDirtyChange: (isDirty) => {
         if (tab.dirty !== isDirty) {
           tab.dirty = isDirty;
+          if (isDirty) tab.aiUpdatedUnread = false;
           syncTabLockState(tab, false);
           renderTabs();
           if (tab.key === activeKey) renderToolbarAndBanners();
+        }
+      },
+      onEditingStateChange: ({ isEditing, cellRef }) => {
+        const nextEditing = Boolean(isEditing);
+        const nextRef = String(cellRef || '');
+        if (tab.editingCell !== nextEditing || tab.editingCellRef !== nextRef) {
+          tab.editingCell = nextEditing;
+          tab.editingCellRef = nextRef;
+          syncTabLockState(tab, false);
+          if (tab.key === activeKey) renderToolbarAndBanners();
+        }
+        // 若输入期间曾收到磁盘变更推送，在退出单元格编辑框后立即收口处理
+        if (!nextEditing && tab.pendingAutoReload) {
+          setTimeout(() => {
+            if (!tab.pendingAutoReload || tab.editingCell) return;
+            tab.pendingAutoReload = false;
+            if (!tab.dirty) {
+              void reloadTabFromDisk(tab, { auto: true });
+            } else {
+              tab.externalNotice = { type: 'changed' };
+              renderTabs();
+              if (tab.key === activeKey) renderToolbarAndBanners();
+              notify(`「${tab.fileName}」磁盘内容在你输入期间已更新，可按 Ctrl+S 智能合并保存`);
+            }
+          }, 30);
         }
       },
       onActiveSheetChange: () => {
@@ -609,7 +699,13 @@ function createTablesEditor(mountEl, hooks = {}) {
         projectName: res.projectName || '',
         mtimeMs: res.mtimeMs || 0,
         warning: res.warning || '',
+        baseWorkbookData: null,
         dirty: false,
+        editingCell: false,
+        editingCellRef: '',
+        pendingAutoReload: false,
+        aiUpdatedUnread: false,
+        cellConflict: null,
         saving: false,
         lastSavedAt: 0,
         externalNotice: null,
@@ -635,7 +731,7 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   async function reloadTabFromDisk(tab, { auto = false } = {}) {
     if (!tab) return false;
-    const prevSheetName = tab.host?.workbook?.getActiveSheet?.()?.getSheetName?.() || '';
+    const viewState = tab.host?.captureViewState?.() || null;
     setLoading(true, `正在刷新 ${tab.fileName}...`);
     try {
       const res = await tablesApi.read({ filePath: tab.filePath, projectName: tab.projectName });
@@ -643,27 +739,33 @@ function createTablesEditor(mountEl, hooks = {}) {
         notify(res?.error || '重新读取表格失败');
         return false;
       }
-      await mountOrReloadTab(tab, res, { isInitialOpen: false });
-      if (prevSheetName && tab.host?.workbook) {
-        const matchSheet = tab.host.workbook.getSheets?.().find((s) => s.getSheetName?.() === prevSheetName);
-        if (matchSheet) {
-          tab.host.runWithoutDirty(() => {
-            tab.host.workbook.setActiveSheet(matchSheet);
-          });
-          refreshSheetContext(tab);
+      const shouldMarkUnread = Boolean(auto && (!isPageVisible || tab.key !== activeKey));
+      if (shouldMarkUnread) {
+        tab.aiUpdatedUnread = true;
+      }
+      await mountOrReloadTab(tab, res, { isInitialOpen: false, preserveUnread: shouldMarkUnread });
+      if (viewState && tab.host?.restoreViewState) {
+        tab.host.restoreViewState(viewState);
+        refreshSheetContext(tab);
+        if (tab.onlyMineEnabled) {
+          applyOnlyMineOnActiveSheet(tab, { silent: true });
         }
       }
       renderTabs();
       if (tab.key === activeKey) renderToolbarAndBanners();
-      notify(auto ? `检测到「${tab.fileName}」磁盘更新，已自动刷新` : `已刷新「${tab.fileName}」`);
+      notify(auto ? `检测到「${tab.fileName}」磁盘更新，已自动刷新并保留当前视图位置` : `已刷新「${tab.fileName}」`);
       return true;
     } finally {
       setLoading(false);
     }
   }
 
-  async function saveTab(tab) {
+  async function saveTab(tab, { forceMode = '' } = {}) {
     if (!tab || !tab.host || tab.saving) return { ok: false, reason: 'busy' };
+    // 若策划正在单元格内打字未按回车直接按了 Ctrl+S，先自动提交当前活动编辑格
+    if (typeof tab.host.commitActiveCellEdit === 'function') {
+      await tab.host.commitActiveCellEdit();
+    }
     const snapshot = tab.host.getSnapshot();
     if (!snapshot) return { ok: false, reason: 'no-snapshot' };
 
@@ -673,18 +775,64 @@ function createTablesEditor(mountEl, hooks = {}) {
       const res = await tablesApi.save({
         filePath: tab.filePath,
         workbookData: snapshot,
+        expectedMtimeMs: tab.mtimeMs,
+        baseWorkbookData: tab.baseWorkbookData,
+        forceMode,
       });
+      if (res?.conflict) {
+        tab.cellConflict = res;
+        renderToolbarAndBanners();
+        notify(res.message || '检测到磁盘同格修改冲突，请在顶部横幅选择保留方式');
+        return { ok: false, conflict: res.conflict, details: res };
+      }
       if (!res?.ok) {
         notify(res?.error || '保存表格失败');
         return { ok: false, error: res?.error };
       }
       tab.dirty = false;
+      tab.editingCell = false;
+      tab.editingCellRef = '';
+      tab.pendingAutoReload = false;
+      tab.cellConflict = null;
+      tab.aiUpdatedUnread = false;
       tab.mtimeMs = res.mtimeMs || tab.mtimeMs;
       tab.lastSavedAt = res.savedAt || Date.now();
       tab.externalNotice = null;
-      syncTabLockState(tab, false);
-      notify(`已保存「${tab.fileName}」`);
-      return { ok: true, savedAt: tab.lastSavedAt };
+
+      if (res.mergedWithExternal && res.reloadedWorkbookData) {
+        const viewState = tab.host?.captureViewState?.() || null;
+        await mountOrReloadTab(
+          tab,
+          {
+            filePath: tab.filePath,
+            fileName: tab.fileName,
+            ext: tab.ext,
+            projectName: tab.projectName,
+            mtimeMs: tab.mtimeMs,
+            warning: tab.warning,
+            workbookData: res.reloadedWorkbookData,
+          },
+          { isInitialOpen: false },
+        );
+        if (viewState && tab.host?.restoreViewState) {
+          tab.host.restoreViewState(viewState);
+          refreshSheetContext(tab);
+          if (tab.onlyMineEnabled) {
+            applyOnlyMineOnActiveSheet(tab, { silent: true });
+          }
+        }
+        notify(`已智能合并保存「${tab.fileName}」（同时保留磁盘新增的 ${res.preservedExternalCells || 0} 处更新）`);
+      } else {
+        tab.baseWorkbookData = cloneWorkbookBaseline(snapshot);
+        syncTabLockState(tab, false);
+        notify(`已保存「${tab.fileName}」`);
+      }
+      return {
+        ok: true,
+        savedAt: tab.lastSavedAt,
+        mergedWithExternal: Boolean(res.mergedWithExternal),
+        preservedExternalCells: Number(res.preservedExternalCells || 0),
+      };
     } finally {
       tab.saving = false;
       renderTabs();
@@ -760,6 +908,10 @@ function createTablesEditor(mountEl, hooks = {}) {
     const tabEl = e.target.closest('[data-tab-key]');
     if (tabEl) {
       activeKey = tabEl.getAttribute('data-tab-key') || '';
+      const cur = getActiveTab();
+      if (cur && cur.aiUpdatedUnread) {
+        cur.aiUpdatedUnread = false;
+      }
       renderTabs();
       renderToolbarAndBanners();
     }
@@ -807,6 +959,11 @@ function createTablesEditor(mountEl, hooks = {}) {
     const tab = getActiveTab();
     if (action === 'reload-disk' && tab) {
       void reloadTabFromDisk(tab, { auto: false });
+    } else if (action === 'smart-merge-save' && tab) {
+      void saveTab(tab);
+    } else if (action === 'force-merge-mine' && tab) {
+      const mode = tab.cellConflict?.conflict === 'CELL_CONFLICT' ? 'overwrite-conflicts' : 'overwrite-all';
+      void saveTab(tab, { forceMode: mode });
     } else if (action === 'dismiss-banner' && tab) {
       tab.externalNotice = null;
       renderToolbarAndBanners();
@@ -862,14 +1019,14 @@ function createTablesEditor(mountEl, hooks = {}) {
   dom.emptyView.addEventListener('click', (e) => { void handleRecentClick(e); });
   dom.recentMenu.addEventListener('click', (e) => { void handleRecentClick(e); });
 
-  // Ctrl+S / Cmd+S 保存当前激活表格
+  // Ctrl+S / Cmd+S 保存当前激活表格（若正处于单元格输入态也会先自动提交编辑框再保存）
   window.addEventListener('keydown', (e) => {
     if (!isPageVisible) return;
     if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's') {
       const tab = getActiveTab();
       if (!tab) return;
       e.preventDefault();
-      if (tab.dirty) {
+      if (tab.dirty || tab.editingCell || tab.host?.isCellEditing?.()) {
         void saveTab(tab);
       } else {
         notify(`「${tab.fileName}」已是最新保存状态`);
@@ -888,13 +1045,19 @@ function createTablesEditor(mountEl, hooks = {}) {
       if (tab.key === activeKey) renderToolbarAndBanners();
       return;
     }
+    // 关键保护：策划正在单元格输入框敲字（尚未按回车提交）时严禁销毁工作簿吞字，延迟至退出编辑框后再处理
+    if (tab.editingCell || tab.host?.isCellEditing?.()) {
+      tab.pendingAutoReload = true;
+      if (tab.key === activeKey) renderToolbarAndBanners();
+      return;
+    }
     if (!tab.dirty) {
       void reloadTabFromDisk(tab, { auto: true });
     } else {
       tab.externalNotice = { type: 'changed' };
       renderTabs();
       if (tab.key === activeKey) renderToolbarAndBanners();
-      notify(`「${tab.fileName}」磁盘内容已变化，已保留你的未保存修改，请在顶部选择保留或重载`);
+      notify(`「${tab.fileName}」磁盘内容已变化，已保留你的未保存修改（支持按 Ctrl+S 智能合并不同行改动）`);
     }
   });
 
@@ -927,9 +1090,9 @@ function createTablesEditor(mountEl, hooks = {}) {
 
   return {
     openFile,
-    saveActive() {
+    saveActive(opts = {}) {
       const tab = getActiveTab();
-      return tab ? saveTab(tab) : Promise.resolve({ ok: false, reason: 'no-active-tab' });
+      return tab ? saveTab(tab, opts) : Promise.resolve({ ok: false, reason: 'no-active-tab' });
     },
     setDarkMode(isDark) {
       const next = Boolean(isDark);
@@ -942,6 +1105,11 @@ function createTablesEditor(mountEl, hooks = {}) {
     setVisible(visible) {
       isPageVisible = Boolean(visible);
       if (isPageVisible) {
+        const cur = getActiveTab();
+        if (cur && cur.aiUpdatedUnread) {
+          cur.aiUpdatedUnread = false;
+          renderTabs();
+        }
         tablesApi.getSettings().then((st) => {
           if (st?.ok) {
             settings = { activeProfile: st.activeProfile, simpleMode: st.simpleMode };
@@ -962,11 +1130,17 @@ function createTablesEditor(mountEl, hooks = {}) {
       return {
         darkMode,
         isPageVisible,
+        unreadCount: tabs.filter((t) => Boolean(t.aiUpdatedUnread)).length,
         openTabs: tabs.map((t) => ({
           filePath: t.filePath,
           fileName: t.fileName,
           ext: t.ext,
           dirty: t.dirty,
+          editingCell: Boolean(t.editingCell),
+          editingCellRef: t.editingCellRef || '',
+          aiUpdatedUnread: Boolean(t.aiUpdatedUnread),
+          hasConflict: Boolean(t.cellConflict),
+          conflictCode: t.cellConflict?.conflict || '',
           onlyMineEnabled: t.onlyMineEnabled,
           onlyMineMatch: t.onlyMineMatch,
           activeSheet: t.host?.workbook?.getActiveSheet?.()?.getSheetName?.() || '',
@@ -979,6 +1153,9 @@ function createTablesEditor(mountEl, hooks = {}) {
     /** 仅用于实机自动化验收：在当前激活表指定单元格写入值或切 Sheet */
     __debugGetActiveWorkbook() {
       return getActiveTab()?.host?.workbook || null;
+    },
+    __debugGetActiveTab() {
+      return getActiveTab() || null;
     },
   };
 }

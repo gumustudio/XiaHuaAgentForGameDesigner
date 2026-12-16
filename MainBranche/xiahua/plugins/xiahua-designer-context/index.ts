@@ -9,6 +9,9 @@
  * 4. 不硬编码任何具体项目路径；若 `xiahua-settings` 未挂载则优雅降级不阻断启动（满足热插拔要求）。
  */
 
+import { resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
+import { readRecentHumanTableEdits } from '../../scripts/table-concurrency.ts'
+
 export const name = 'xiahua-designer-context'
 export const inject = ['systemPrompt']
 
@@ -116,6 +119,37 @@ function buildProjectContext(ctx: any): string {
 
   if (ignoredKeywords.length > 0) {
     lines.push(`- 读表默认忽略的 Sheet 关键词：${ignoredKeywords.join('、')}`)
+  }
+
+  // 动态注入策划近期在 Univer 表格工作台手动修改并保存的表格提醒，消除「人改完表但 AI 仍按上文旧数值计算」的盲区
+  try {
+    const tablesSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaTables') : ctx.xiahuaTables
+    const tablesCacheDir =
+      typeof tablesSvc?.getTablesCacheDir === 'function'
+        ? tablesSvc.getTablesCacheDir()
+        : resolveXiaHuaPaths().tablesCacheDir
+    const recentHumanEdits = readRecentHumanTableEdits(tablesCacheDir, {
+      maxAgeMs: 45 * 60 * 1000,
+      excelFolder: excelFolder || undefined,
+    })
+    if (recentHumanEdits.length > 0) {
+      const summaries = recentHumanEdits.slice(0, 5).map((item) => {
+        const timeStr = new Date(item.savedAt).toLocaleTimeString('zh-CN', {
+          hour12: false,
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+        })
+        const refsPart = item.sampleRefs.length > 0 ? `，涉及 ${item.sampleRefs.slice(0, 4).join('、')}` : ''
+        const countPart = item.changedCells > 0 ? ` 共 ${item.changedCells} 处单元格` : ''
+        return `${item.fileName}（${timeStr} 保存${refsPart}${countPart}）`
+      })
+      lines.push(
+        `- [表格工作台实时协同提醒] 策划近期已在 Univer 表格工作台手动修改并保存了：${summaries.join('；')}。注意：上文聊天历史中记录的该表旧数值可能已过期，后续涉及这些表格的数据引用、数值推导或调用 xiahua_table_edit 修改前，必须先调用 xiahua_table_query 读取最新磁盘数据！`,
+      )
+    }
+  } catch {
+    // 协同提醒读取异常时不阻断上下文构建
   }
 
   lines.push('- 使用约定：涉及配表查询或项目资源查找时，优先基于上述已绑定目录定位，不要凭猜测编造路径；涉及流程图/状态机设计时，使用 `xiahua_flowchart` 工具读写工作区 `flowcharts/` 目录下的 `.flow.json` 文件；如需给策划直接展示网页，调用 `xiahua_open_browser` 在右侧内置浏览器中打开，如需后台自动浏览、点击或截图分析动态网页，使用 `mcp__playwright-mcp__*` 浏览器工具。')

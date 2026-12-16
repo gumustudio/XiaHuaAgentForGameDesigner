@@ -424,6 +424,7 @@ body {
 }
 
 .icon-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -455,6 +456,19 @@ body {
 .icon-btn.active:hover {
   background: var(--dsw-alias-state-business-tertiary);
   color: var(--dsw-alias-state-business-primary);
+}
+
+.icon-btn.has-unread-dot::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--dsw-alias-state-business-primary, #2563eb);
+  box-shadow: 0 0 0 1.5px var(--dsw-specific-sidebar-fill, #ffffff);
+  pointer-events: none;
 }
 
 .header-search-box {

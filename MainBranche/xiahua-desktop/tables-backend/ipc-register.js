@@ -10,6 +10,21 @@ const { createTableFileWatcher } = require('./file-watcher');
 const { createSettingsReader } = require('./settings-reader');
 const { createOpenLockStore } = require('./open-lock-store');
 
+function loadTableConcurrency() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'xiahua', 'scripts', 'table-concurrency.cjs') : '',
+    path.resolve(__dirname, '..', '..', 'xiahua', 'scripts', 'table-concurrency.cjs'),
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) {
+      return require(cand);
+    }
+  }
+  throw new Error('未找到 table-concurrency.cjs 模块');
+}
+
+const { recordHumanTableEdit } = loadTableConcurrency();
+
 const EXCLUDED_DIRS = new Set([
   '.git', '.hg', '.svn', '.dsh-home', 'node_modules', 'dist', 'build',
   'Library', 'Temp', 'Logs', 'Saved', 'Intermediate', 'Binaries',
@@ -101,16 +116,46 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
 
   ipcMain.handle('xiahua:tables:save', async (_event, payload) => {
     try {
-      const { filePath, workbookData } = payload || {};
+      const {
+        filePath,
+        workbookData,
+        expectedMtimeMs,
+        baseWorkbookData,
+        forceMode,
+      } = payload || {};
       fileWatcher.markSelfWrite(filePath);
-      const saved = await saveTableFile(filePath, workbookData, { backupsDir, dshHome });
+      const saved = await saveTableFile(filePath, workbookData, {
+        backupsDir,
+        tablesCacheDir: cacheDir,
+        dshHome,
+        expectedMtimeMs,
+        baseWorkbookData,
+        forceMode,
+      });
+      if (saved && saved.ok === false) {
+        return saved;
+      }
       fileWatcher.markSelfWrite(saved.filePath, saved.mtimeMs, saved.size);
       openLockStore.syncTab({
         filePath: saved.filePath,
         fileName: path.basename(saved.filePath),
         isDirty: false,
+        isEditing: false,
         mtimeMs: saved.mtimeMs,
       });
+      // 记录策划在 Univer 手动保存的变更摘要，供 AI 下一轮对话动态感知
+      if (Number(saved.changedCells || 0) > 0 || saved.mode === 'full-structural-fallback' || saved.mode === 'csv-write') {
+        recordHumanTableEdit(cacheDir, {
+          filePath: saved.filePath,
+          fileName: saved.fileName,
+          savedAt: saved.savedAt,
+          mtimeMs: saved.mtimeMs,
+          changedCells: Number(saved.changedCells || 0),
+          changedSheets: saved.changedSheets || [],
+          sampleRefs: saved.sampleRefs || [],
+          mergedWithExternal: Boolean(saved.mergedWithExternal),
+        });
+      }
       return { ok: true, ...saved };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -140,12 +185,19 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
 
   ipcMain.handle('xiahua:tables:sync-lock', (_event, payload) => {
     try {
-      const { filePath, fileName, isDirty, mtimeMs, closed } = payload || {};
+      const { filePath, fileName, isDirty, isEditing, editingCellRef, mtimeMs, closed } = payload || {};
       if (!filePath) return { ok: false, error: 'missing filePath' };
       if (closed) {
         openLockStore.removeTab(filePath);
       } else {
-        openLockStore.syncTab({ filePath, fileName, isDirty: Boolean(isDirty), mtimeMs: Number(mtimeMs || 0) });
+        openLockStore.syncTab({
+          filePath,
+          fileName,
+          isDirty: Boolean(isDirty),
+          isEditing: Boolean(isEditing),
+          editingCellRef: String(editingCellRef || ''),
+          mtimeMs: Number(mtimeMs || 0),
+        });
       }
       return { ok: true };
     } catch (err) {
