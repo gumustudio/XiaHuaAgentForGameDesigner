@@ -22,7 +22,21 @@ function loadExcelJS() {
   }
   return require('exceljs');
 }
+function loadLosslessOoxmlWriter() {
+  const candidates = [
+    process.resourcesPath ? path.join(process.resourcesPath, 'xiahua', 'scripts', 'ooxml-lossless-writer.cjs') : '',
+    path.resolve(__dirname, '..', '..', 'xiahua', 'scripts', 'ooxml-lossless-writer.cjs'),
+  ].filter(Boolean);
+  for (const cand of candidates) {
+    if (fs.existsSync(cand)) {
+      return require(cand);
+    }
+  }
+  throw new Error('未找到 ooxml-lossless-writer.cjs 模块');
+}
+
 const ExcelJS = loadExcelJS();
+const { applyLosslessOoxmlPatch } = loadLosslessOoxmlWriter();
 
 const SUPPORTED_EXTS = new Set(['.xlsx', '.xlsm', '.csv', '.tsv']);
 const MAX_BACKUPS_PER_FILE = 15;
@@ -555,6 +569,160 @@ function applyUniverStyleToExcelCell(excelCell, style) {
   if (style.n?.pattern) excelCell.numFmt = style.n.pattern;
 }
 
+function normalizeComparableUniverCell(cell) {
+  const raw = resolveUniverCellPlainValue(cell);
+  if (raw === null || raw === undefined || raw === '') {
+    return { kind: 'empty', key: '', value: null };
+  }
+  if (typeof raw === 'object' && typeof raw.formula === 'string') {
+    const cleanFormula = raw.formula.trim().replace(/^=/, '');
+    return {
+      kind: 'formula',
+      key: cleanFormula,
+      value: {
+        formula: cleanFormula,
+        ...(raw.result !== undefined ? { result: raw.result } : {}),
+      },
+    };
+  }
+  if (typeof raw === 'boolean') {
+    return { kind: 'bool', key: raw ? '1' : '0', value: raw };
+  }
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    return { kind: 'num', key: String(raw), value: raw };
+  }
+  if (cell?.t === CELL_TYPE.NUMBER && typeof raw === 'string' && /^-?\d+(\.\d+)?$/.test(raw.trim())) {
+    const n = Number(raw.trim());
+    if (Number.isFinite(n)) {
+      return { kind: 'num', key: String(n), value: n };
+    }
+  }
+  const str = String(raw);
+  if (str === '') return { kind: 'empty', key: '', value: null };
+  return { kind: 'str', key: str, value: str };
+}
+
+function comparableCellsEqual(a, b) {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === 'empty') return true;
+  return a.key === b.key;
+}
+
+function mergeSignature(mergeData) {
+  if (!Array.isArray(mergeData) || mergeData.length === 0) return '';
+  return mergeData
+    .map((m) => `${m.startRow}:${m.startColumn}:${m.endRow}:${m.endColumn}`)
+    .sort()
+    .join('|');
+}
+
+/**
+ * 对比磁盘基线与 Univer 当前工作簿状态：
+ * - 若工作表结构（Sheet 名称集合与合并单元格布局）未变，仅收集真正修改的单元格与行高，执行 100% 无损 OOXML ZIP+XML 外科手术回写；
+ * - 若新建/删除/重命名了工作表或改动了合并区域：.xlsm 拒绝结构性破坏以保护 VBA 宏，.xlsx 走完整重序列化兜底。
+ */
+async function writeWorkbookDataLosslessOrFallback(workbookData, sourcePath, outputPath, ext) {
+  if (!sourcePath || !fs.existsSync(sourcePath)) {
+    await writeWorkbookDataToXlsx(workbookData, outputPath);
+    return { mode: 'full-create' };
+  }
+
+  const baseline = await readXlsxToWorkbookData(sourcePath);
+  const baseOrder = baseline.sheetOrder || Object.keys(baseline.sheets || {});
+  const curOrder = Array.isArray(workbookData?.sheetOrder) && workbookData.sheetOrder.length > 0
+    ? workbookData.sheetOrder
+    : Object.keys(workbookData?.sheets || {});
+
+  const baseSheets = baseOrder.map((id) => baseline.sheets?.[id]).filter(Boolean);
+  const curSheets = curOrder.map((id) => workbookData?.sheets?.[id]).filter(Boolean);
+
+  const sameTopology =
+    baseSheets.length === curSheets.length &&
+    baseSheets.every((bs, i) => {
+      const cs = curSheets[i];
+      return cs && String(bs.name || '').trim() === String(cs.name || '').trim()
+        && mergeSignature(bs.mergeData) === mergeSignature(cs.mergeData);
+    });
+
+  if (!sameTopology) {
+    if (ext === '.xlsm') {
+      throw new Error('当前为含宏工作簿 (.xlsm)，为无损保护 VBA 宏与扩展元数据，暂不支持在内置工作台增删重命名 Sheet 页签或修改合并单元格结构。');
+    }
+    await writeWorkbookDataToXlsx(workbookData, outputPath);
+    return { mode: 'full-structural-fallback' };
+  }
+
+  const sheetPlans = [];
+  let totalChangedCells = 0;
+
+  for (let i = 0; i < baseSheets.length; i++) {
+    const bs = baseSheets[i];
+    const cs = curSheets[i];
+    const bCells = bs.cellData || {};
+    const cCells = cs.cellData || {};
+    const rowSet = new Set([...Object.keys(bCells), ...Object.keys(cCells)]);
+    const cellUpdates = [];
+
+    const sortedRows = Array.from(rowSet)
+      .map(Number)
+      .filter((n) => Number.isInteger(n) && n >= 0)
+      .sort((a, b) => a - b);
+
+    for (const rIdx of sortedRows) {
+      const bRow = bCells[rIdx] || {};
+      const cRow = cCells[rIdx] || {};
+      const colSet = new Set([...Object.keys(bRow), ...Object.keys(cRow)]);
+      const sortedCols = Array.from(colSet)
+        .map(Number)
+        .filter((n) => Number.isInteger(n) && n >= 0)
+        .sort((a, b) => a - b);
+
+      for (const cIdx of sortedCols) {
+        const bNorm = normalizeComparableUniverCell(bRow[cIdx]);
+        const cNorm = normalizeComparableUniverCell(cRow[cIdx]);
+        if (!comparableCellsEqual(bNorm, cNorm)) {
+          cellUpdates.push({
+            row: rIdx + 1,
+            col: cIdx + 1,
+            value: cNorm.value,
+          });
+        }
+      }
+    }
+
+    // 仅同步用户显式拖拽调整过的行高（刻意忽略 hd 隐藏行状态，确保「只看自己」视图筛选绝不会把隐藏行写死进磁盘）
+    const rowHeights = [];
+    const bRowsMeta = bs.rowData || {};
+    const cRowsMeta = cs.rowData || {};
+    for (const [rStr, cMeta] of Object.entries(cRowsMeta)) {
+      const rIdx = Number(rStr);
+      if (!Number.isInteger(rIdx) || rIdx < 0 || !cMeta || typeof cMeta.h !== 'number') continue;
+      const bH = bRowsMeta[rIdx]?.h;
+      if (typeof bH === 'number' ? Math.abs(cMeta.h - bH) >= 2 : cMeta.h !== (cs.defaultRowHeight || 24)) {
+        const heightPt = Math.max(12, Math.round((cMeta.h / 1.333) * 10) / 10);
+        rowHeights.push({ row: rIdx + 1, heightPt });
+      }
+    }
+
+    if (cellUpdates.length > 0 || rowHeights.length > 0) {
+      totalChangedCells += cellUpdates.length;
+      sheetPlans.push({
+        sheetName: bs.name,
+        cellUpdates,
+        rowHeights,
+      });
+    }
+  }
+
+  if (sheetPlans.length === 0) {
+    fs.copyFileSync(sourcePath, outputPath);
+    return { mode: 'noop-copy', changedCells: 0 };
+  }
+
+  applyLosslessOoxmlPatch(sourcePath, outputPath, sheetPlans);
+  return { mode: 'lossless-ooxml-patch', changedCells: totalChangedCells };
+}
+
 async function writeWorkbookDataToXlsx(workbookData, outputPath) {
   const wb = new ExcelJS.Workbook();
   const stylesMap = workbookData?.styles || {};
@@ -790,7 +958,7 @@ async function readTableFile(targetPath) {
     mtimeMs: st.mtimeMs,
     size: st.size,
     loadMs: Date.now() - startedAt,
-    warning: ext === '.xlsm' ? '当前为含宏工作簿 (.xlsm)，开源转换写回不保留 VBA 宏，保存前请注意确认。' : '',
+    warning: '',
     workbookData,
   };
 }
@@ -815,7 +983,7 @@ async function saveTableFile(targetPath, workbookData, { backupsDir, dshHome } =
     if (ext === '.csv' || ext === '.tsv') {
       writeWorkbookDataToCsv(workbookData, tempPath, ext, filePath);
     } else {
-      await writeWorkbookDataToXlsx(workbookData, tempPath);
+      await writeWorkbookDataLosslessOrFallback(workbookData, filePath, tempPath, ext);
     }
 
     // 3. 写后完整性校验

@@ -19,6 +19,7 @@ import {
 } from 'node:fs'
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { checkEditorTableLock, checkExternalFileLock } from './lock-reader.ts'
+import { applyLosslessOoxmlPatch } from '../../scripts/ooxml-lossless-writer.ts'
 import type { SheetColumnDef } from './spreadsheet-loader.ts'
 import {
   coerceCellWriteValue,
@@ -120,15 +121,6 @@ function makeEditId(): string {
 
 function sanitizeBaseName(name: string): string {
   return name.replace(/[^a-zA-Z0-9\u4e00-\u9fff._-]/g, '_').slice(0, 64)
-}
-
-function cloneCellStyle(style: any): any {
-  if (!style || typeof style !== 'object') return undefined
-  try {
-    return structuredClone(style)
-  } catch {
-    return JSON.parse(JSON.stringify(style))
-  }
 }
 
 export class SafeTableEditorService {
@@ -496,58 +488,45 @@ export class SafeTableEditorService {
         const serialized = (hasBom ? '\uFEFF' : '') + serializeDelimitedRows(rows, delimiter)
         writeFileSync(tmpPath, serialized, 'utf8')
       } else {
-        // ExcelJS 保样式精确修改（保留所有 Sheet、样式、列宽、合并单元格与公式）
-        const ExcelJS = loadExcelJS()
-        const wb = new ExcelJS.Workbook()
-        await wb.xlsx.readFile(targetPath)
-        const ws = wb.getWorksheet(schema.sheetName)
-        if (!ws) throw new Error(`写回时未找到工作表「${schema.sheetName}」`)
-
-        for (const u of resolvedUpdates) {
-          const row = ws.getRow(u.rowNum)
-          for (const f of u.fields) {
-            row.getCell(f.col.colIndex + 1).value = f.value
-          }
-          row.commit()
-        }
-
+        // 无损 OOXML ZIP+XML 局部保真回写（原字节保留 VBA 宏、批注、线程评论、条件格式、数据验证、绘图、图表及未修改工作表）
         const styleTemplateRowNum = Math.max(schema.dataStartRow, targetMatrix.rows.length)
-        const styleTemplateRow = ws.getRow(styleTemplateRowNum)
+        const cellUpdates = resolvedUpdates.flatMap((u) =>
+          u.fields.map((f) => ({
+            row: u.rowNum,
+            col: f.col.colIndex + 1,
+            value: f.value === '' ? null : f.value,
+          })),
+        )
+        const appendRowPlans = resolvedAppends.map((a) => ({
+          row: a.rowNum,
+          totalCols: schema.totalCols,
+          fields: a.fields.map((f) => ({
+            col: f.col.colIndex + 1,
+            value: f.value === '' ? null : f.value,
+          })),
+        }))
+        const cloneRowPlans = resolvedClones.map((cl) => ({
+          row: cl.rowNum,
+          templateRow: cl.templateRowNum,
+          totalCols: schema.totalCols,
+          overrides: cl.overrides.map((f) => ({
+            col: f.col.colIndex + 1,
+            value: f.value === '' ? null : f.value,
+          })),
+        }))
 
-        for (const a of resolvedAppends) {
-          const row = ws.getRow(a.rowNum)
-          if (styleTemplateRow?.height) row.height = styleTemplateRow.height
-          for (let c = 1; c <= schema.totalCols; c++) {
-            const st = cloneCellStyle(styleTemplateRow.getCell(c).style)
-            if (st) row.getCell(c).style = st
-          }
-          for (const f of a.fields) {
-            row.getCell(f.col.colIndex + 1).value = f.value
-          }
-          row.commit()
-        }
-
-        for (const cl of resolvedClones) {
-          const tplRow = ws.getRow(cl.templateRowNum)
-          const row = ws.getRow(cl.rowNum)
-          if (tplRow.height) row.height = tplRow.height
-          const maxCol = Math.max(schema.totalCols, tplRow.cellCount || 0)
-          for (let c = 1; c <= maxCol; c++) {
-            const srcCell = tplRow.getCell(c)
-            const dstCell = row.getCell(c)
-            dstCell.value = srcCell.value
-            const st = cloneCellStyle(srcCell.style)
-            if (st) dstCell.style = st
-          }
-          for (const f of cl.overrides) {
-            row.getCell(f.col.colIndex + 1).value = f.value
-          }
-          row.commit()
-        }
-
-        await wb.xlsx.writeFile(tmpPath)
+        applyLosslessOoxmlPatch(targetPath, tmpPath, [
+          {
+            sheetName: schema.sheetName,
+            styleTemplateRow: styleTemplateRowNum,
+            cellUpdates,
+            appendRows: appendRowPlans,
+            cloneRows: cloneRowPlans,
+          },
+        ])
 
         // 写后二次解析完整性校验（确保临时文件结构完好再原子替换）
+        const ExcelJS = loadExcelJS()
         const verifyWb = new ExcelJS.Workbook()
         await verifyWb.xlsx.readFile(tmpPath)
         if (!verifyWb.getWorksheet(schema.sheetName)) {

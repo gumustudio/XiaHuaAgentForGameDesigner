@@ -606,6 +606,7 @@ exports.default = async function afterPack(context) {
     path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-auto-review', 'docs', 'DETAIL.zh.md'),
     path.join(resourcesDir, 'dsh-runtime', 'node_modules', '@deepseek-ai', 'dsh-experimental-speech-to-text-sensevoice', 'package.json'),
     path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-tables', 'vendor', 'exceljs.cjs'),
+    path.join(resourcesDir, 'xiahua', 'scripts', 'ooxml-lossless-writer.cjs'),
     path.join(resourcesDir, 'xiahua', 'knowledge', '01-虾滑工作台指南', '功能总览与改表协作.md'),
     path.join(resourcesDir, 'xiahua', 'plugins', 'xiahua-knowledge', 'client.js'),
   ];
