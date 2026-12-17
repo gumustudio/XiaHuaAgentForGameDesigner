@@ -15,7 +15,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.1.1-111827?style=flat-square" alt="Release v1.1.1" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-111827?style=flat-square" alt="Release v1.2.0" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20(MIT)-2563EB?style=flat-square" alt="DeepSeek Harness" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
@@ -133,7 +133,7 @@ See [Doc/ARCHITECTURE.md](Doc/ARCHITECTURE.md) for full module structure and plu
 
 ### Option 1: Windows Release Installer (Recommended)
 
-1. Download the latest Windows installer (e.g. `XiaHua-1.1.1-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
+1. Download the latest Windows installer (e.g. `XiaHua-1.2.0-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
 2. Run the installer (~30s fast setup, **no Node.js or Git required**).
 3. Configure any compatible LLM API key under **Settings → Models** and bind your tables/project folders under **Settings → Game Project**.
 
