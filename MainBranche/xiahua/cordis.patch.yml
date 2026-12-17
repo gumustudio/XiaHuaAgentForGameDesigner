@@ -24,12 +24,14 @@
 - id: command-feedback
   disabled: true
 
-# 关闭官方模型 API 的 Session Log 上传与 DeepSeek 遥测，并隐藏「通用设置 -> 数据管理」上传开关
+# 关闭官方模型 API 的 Session Log 上传、DeepSeek 官方聊天记录导入与 DeepSeek 遥测，并隐藏「通用设置 -> 数据管理」无关项
 - id: session-log-deepseek
   disabled: true
   config:
     enabled: false
 - id: ui-settings-session-log
+  disabled: true
+- id: deepseek-chat-import
   disabled: true
 - id: session-telemetry-otel
   disabled: true

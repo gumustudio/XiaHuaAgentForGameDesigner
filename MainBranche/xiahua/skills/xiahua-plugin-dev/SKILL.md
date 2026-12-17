@@ -98,3 +98,22 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
 2. **上游纯净校验**：检查 `MainBranche/deepseek-harness` 的 `git status -s -u` 必须为空；
 3. **功能与界面实机验收**：重启虾滑引擎后确认无启动报错、浅/深色主题正常、AI 可正确发现并调用新工具、异常输入有清晰报错提示；
 4. **安全与提交**：确认没有把 `.env` / `.dsh-home/` / 密钥带入暂存区，做一次粒度清晰的本地 Conventional Commit（如 `feat(plugin): ...`），便于随时安全回退。
+
+---
+
+## 四、基层核心组件（DeepSeek Harness + Univer）定期版本巡检与升级规范
+
+虾滑建立在两大开源基层组件之上：**DeepSeek Harness**（`MainBranche/deepseek-harness` Git 子模块）与 **Univer 表格套件**（`@univerjs/presets`、`@univerjs/preset-sheets-core`、`@univerjs/preset-sheets-filter`）。定期巡检并跟进上游稳定发布可及时获得底层缺陷修复与性能优化：
+
+1. **一键只读巡检上游新版本**
+   - 执行 `node MainBranche/xiahua/scripts/check-upstream-updates.mjs`（或在 `MainBranche/xiahua-desktop` 下执行 `npm run check:upstream`，支持 `--json` 输出）。
+   - 脚本会自动比对 GitHub 官方最新 `dsh-v*` Release Tag 以及 npm 官方 `latest` 稳定版（过滤未稳定 `alpha/nightly` 以保障表格数据安全）。
+2. **DeepSeek Harness 升级四步闭环**
+   - 在 `MainBranche/deepseek-harness` 中 `git fetch origin --tags && git checkout <最新 dsh-v* Tag>`（保持子模块工作树 100% 干净零魔改）；
+   - 执行 `corepack pnpm install --frozen-lockfile && corepack pnpm run build:artifacts` 编译全部宿主与前端产物；
+   - 核对 `packages/bundle/web-app` 下内置插件或实验包是否有转正/改名，同步更新 `MainBranche/xiahua/scripts/bootstrap-profile.cjs`（已内置 `compatibility.json` 社区插件豁免自动续期逻辑）；
+   - 启动桌面端实机回归验证会话流、工具护栏、预置社区插件与设置页正常后，在主仓库提交子模块指针更新。
+3. **Univer 表格套件升级三步闭环**
+   - 在 `MainBranche/xiahua-desktop` 中将 `@univerjs/presets`、`@univerjs/preset-sheets-core`、`@univerjs/preset-sheets-filter` 保持严格同版本号升级至最新 `latest` 稳定版；
+   - 执行 `node scripts/build-tables-editor.mjs` 重新打包 `tables-editor.bundle.js/.css`；
+   - 实机回归验证 `.xlsx/.xlsm/.csv` 打开、无损 XML 保存、三方并发合并、「只看自己」筛选与浅/深色主题联动正常。

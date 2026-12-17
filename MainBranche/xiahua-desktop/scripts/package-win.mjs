@@ -362,7 +362,7 @@ function stageDshRuntime(dshRuntimeOut) {
     ]);
     let wsAdded = 0;
     const workspaceRoots = [];
-    for (const base of ['vendor', 'vendor/im']) {
+    for (const base of ['vendor', 'vendor/im', 'native/system/packages']) {
       const full = path.join(DSH_SRC, base);
       if (!fs.existsSync(full)) continue;
       for (const d of fs.readdirSync(full, { withFileTypes: true })) {

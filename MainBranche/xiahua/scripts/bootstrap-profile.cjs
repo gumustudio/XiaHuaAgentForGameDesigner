@@ -35,7 +35,6 @@ const DEFAULT_OFFICIAL_BUNDLES = [
   '@deepseek-ai/dsh-client-ui-sidechat',
   '@deepseek-ai/dsh-experimental-session-search',
   '@deepseek-ai/dsh-experimental-session-titles-bundle',
-  '@deepseek-ai/dsh-cua-bundle',
   '@deepseek-ai/dsh-session-auto-resume',
 ];
 
@@ -64,9 +63,10 @@ const DEFAULT_COMMUNITY_PLUGINS = [
   },
 ];
 
-// 已收敛为虾滑原生插件、需自动从旧 profile 中移除的第三方包，避免双套能力冲突
+// 已收敛为虾滑原生插件或已并入 DSH 核心内置（如 0.3.0+ 中 @deepseek-ai/dsh-cua-bundle 已并入 dsh-web-app/cua.patch.yml）、需自动从旧 profile 移除的包
 const RETIRED_COMMUNITY_BUNDLES = [
   '@fooxe/dsh-memory',
+  '@deepseek-ai/dsh-cua-bundle',
 ];
 
 const DEFAULT_CORDIS_YML = `# Profile root — left empty; every plugin comes from the bundles listed
@@ -118,6 +118,7 @@ function loadSeedState(dshHome) {
       version: 1,
       seededBundles: Array.isArray(raw.seededBundles) ? raw.seededBundles : [],
       seededMarketIndexes: Boolean(raw.seededMarketIndexes),
+      seededCuaBuiltin: Boolean(raw.seededCuaBuiltin),
       seededCommunityPlugins: Array.isArray(raw.seededCommunityPlugins) ? raw.seededCommunityPlugins : [],
     },
   };
@@ -184,6 +185,91 @@ function ensureMarketIndexesInPatch(patchFile) {
 
   writeTextAtomic(patchFile, `${base}${entry}`);
   return true;
+}
+
+function ensureCuaBuiltinEnabledInPatch(patchFile) {
+  let content = fs.existsSync(patchFile)
+    ? fs.readFileSync(patchFile, 'utf8')
+    : DEFAULT_CORDIS_PATCH_HEADER;
+
+  const normalized = content.replace(/\r\n/g, '\n');
+  if (/^-\s+id:\s*['"]?ui-cua['"]?\s*$/m.test(normalized)) {
+    return false;
+  }
+
+  const trimmed = normalized.trim();
+  const base = trimmed === '[]'
+    ? DEFAULT_CORDIS_PATCH_HEADER
+    : (normalized.endsWith('\n') ? normalized : `${normalized}\n`);
+
+  const entry = [
+    '- id: ui-cua',
+    '  name: "@deepseek-ai/dsh-cua"',
+    '  config:',
+    '    enabled: true',
+    '',
+  ].join('\n');
+
+  writeTextAtomic(patchFile, `${base}${entry}`);
+  return true;
+}
+
+function readCurrentDshVersion(dshDir) {
+  const candidates = [
+    path.join(dshDir, 'package.json'),
+    path.join(dshDir, 'node_modules', '@deepseek-ai', 'dsh-app-boot', 'package.json'),
+    path.join(dshDir, 'node_modules', '@deepseek-ai', 'dsh-web-app', 'package.json'),
+  ];
+  for (const cand of candidates) {
+    const pkg = readJsonSafe(cand, null);
+    if (pkg && typeof pkg.version === 'string' && pkg.version.trim()) {
+      return pkg.version.trim();
+    }
+  }
+  return '';
+}
+
+/**
+ * 当底层 DeepSeek Harness 升级版本（如 0.2.3 -> 0.3.0-rc.4）时，
+ * 自动将已安装社区插件的 compatibility.json 豁免版本号同步续期到当前 DSH 版本，避免因 peerDependencies 版本滞后导致启动报错。
+ */
+function ensureCommunityCompatibilityExemptions(profileDir, dshDir) {
+  const dshVersion = readCurrentDshVersion(dshDir);
+  if (!dshVersion) return false;
+
+  const compatFile = path.join(profileDir, 'compatibility.json');
+  const current = readJsonSafe(compatFile, {});
+  if (!current || typeof current !== 'object' || Array.isArray(current)) return false;
+
+  let changed = false;
+  const next = { ...current };
+
+  // 1) 为已存在的豁免键追加当前 DSH 运行时版本
+  for (const [pkgVerKey, versions] of Object.entries(next)) {
+    if (Array.isArray(versions) && !versions.includes(dshVersion)) {
+      next[pkgVerKey] = [...new Set([...versions, dshVersion])];
+      changed = true;
+    }
+  }
+
+  // 2) 检查预置社区插件在 profiles/web/node_modules 中的实际安装版本，确保加入当前 DSH 豁免
+  for (const item of DEFAULT_COMMUNITY_PLUGINS) {
+    const installedPkgFile = path.join(profileDir, 'node_modules', ...item.packageName.split('/'), 'package.json');
+    const installedPkg = readJsonSafe(installedPkgFile, null);
+    if (installedPkg && installedPkg.name && installedPkg.version) {
+      const exactKey = `${installedPkg.name}@${installedPkg.version}`;
+      const list = Array.isArray(next[exactKey]) ? next[exactKey] : [];
+      if (!list.includes(dshVersion)) {
+        next[exactKey] = [...list, dshVersion];
+        changed = true;
+      }
+    }
+  }
+
+  if (changed) {
+    writeJsonAtomic(compatFile, next);
+  }
+  return changed;
 }
 
 function ensureLocalWorkspaceBundleLinks(profileDir, pkg, dshDir) {
@@ -333,6 +419,15 @@ function ensureWebProfileSeeded(dshHome, options = {}) {
       pkg.dsh.profile.bundles.splice(idx, 1);
       pkgDirty = true;
     }
+    if (pkg.dependencies && Object.prototype.hasOwnProperty.call(pkg.dependencies, retired)) {
+      delete pkg.dependencies[retired];
+      pkgDirty = true;
+    }
+    const seedBundleIdx = seedState.seededBundles.indexOf(retired);
+    if (seedBundleIdx >= 0) {
+      seedState.seededBundles.splice(seedBundleIdx, 1);
+      seedDirty = true;
+    }
     const seedIdx = seedState.seededCommunityPlugins.indexOf(retired);
     if (seedIdx >= 0) {
       seedState.seededCommunityPlugins.splice(seedIdx, 1);
@@ -350,6 +445,14 @@ function ensureWebProfileSeeded(dshHome, options = {}) {
     seedState.seededMarketIndexes = true;
     seedDirty = true;
   }
+
+  if (!seedState.seededCuaBuiltin) {
+    ensureCuaBuiltinEnabledInPatch(patchFile);
+    seedState.seededCuaBuiltin = true;
+    seedDirty = true;
+  }
+
+  ensureCommunityCompatibilityExemptions(profileDir, dshDir);
 
   if (seedDirty || !fs.existsSync(seedFile)) {
     writeJsonAtomic(seedFile, seedState);
