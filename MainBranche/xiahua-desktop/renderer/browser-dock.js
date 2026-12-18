@@ -507,6 +507,9 @@
 
     function setAiActivityUI(info) {
       aiOperating = Boolean(info?.active);
+      if (aiOperating && !isVisible) {
+        setUnread(true);
+      }
       if (aiBannerEl) {
         aiBannerEl.classList.toggle('hidden', !aiOperating);
       }

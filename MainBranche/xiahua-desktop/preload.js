@@ -31,6 +31,11 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
       ipcRenderer.on('xiahua:tables:file-changed', listener);
       return () => ipcRenderer.removeListener('xiahua:tables:file-changed', listener);
     },
+    onAiEdited: (callback) => {
+      const listener = (_event, evt) => callback(evt);
+      ipcRenderer.on('xiahua:tables:ai-edited', listener);
+      return () => ipcRenderer.removeListener('xiahua:tables:ai-edited', listener);
+    },
     onSettingsUpdated: (callback) => {
       const listener = (_event, snapshot) => callback(snapshot);
       ipcRenderer.on('xiahua:tables:settings-updated', listener);
@@ -38,7 +43,29 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
     },
   },
 
-  // 外层分屏真浏览器与主进程原生 CDP 控制器 IPC 契约
+  // 独立流程图工作台 IPC 契约（读写当前分支工作区 flowcharts/*.flow.json + 实时磁盘监听）
+  flowchart: {
+    getWorkspace: () => ipcRenderer.invoke('xiahua:flowchart:get-workspace'),
+    list: (payload) => ipcRenderer.invoke('xiahua:flowchart:list', payload),
+    read: (payload) => ipcRenderer.invoke('xiahua:flowchart:read', payload),
+    save: (payload) => ipcRenderer.invoke('xiahua:flowchart:save', payload),
+    create: (payload) => ipcRenderer.invoke('xiahua:flowchart:create', payload),
+    rename: (payload) => ipcRenderer.invoke('xiahua:flowchart:rename', payload),
+    delete: (payload) => ipcRenderer.invoke('xiahua:flowchart:delete', payload),
+    revealDir: (payload) => ipcRenderer.invoke('xiahua:flowchart:reveal-dir', payload),
+    onChanged: (callback) => {
+      const listener = (_event, evt) => callback(evt);
+      ipcRenderer.on('xiahua:flowchart:changed', listener);
+      return () => ipcRenderer.removeListener('xiahua:flowchart:changed', listener);
+    },
+    onWorkspaceUpdated: (callback) => {
+      const listener = (_event, info) => callback(info);
+      ipcRenderer.on('xiahua:flowchart:workspace-updated', listener);
+      return () => ipcRenderer.removeListener('xiahua:flowchart:workspace-updated', listener);
+    },
+  },
+
+  // 独立真浏览器工作台与主进程原生 CDP 控制器 IPC 契约
   browser: {
     syncState: (snapshot) => ipcRenderer.send('xiahua:browser:sync-state', snapshot),
     replyCommand: (payload) => ipcRenderer.send('xiahua:browser:command-reply', payload),

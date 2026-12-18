@@ -127,7 +127,7 @@
     - id: xiahua-browser
       name: '__XIAHUA_PLUGINS__/xiahua-browser/index.ts'
 
-    # 虾滑通用流程图设计插件（.flow.json 读写 + @xyflow/react 右侧画布 + SSE 实时刷新）
+    # 虾滑通用流程图设计插件（.flow.json 读写 + SSE 实时通知外层独立流程图工作台刷新并点亮小绿点）
     - id: xiahua-flowchart
       name: '__XIAHUA_PLUGINS__/xiahua-flowchart/index.ts'
 

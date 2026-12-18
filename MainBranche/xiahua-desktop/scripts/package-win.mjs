@@ -492,8 +492,12 @@ function main() {
   const reuseStaging = process.argv.includes('--reuse-staging');
   const dirOnly = process.argv.includes('--dir');
 
-  logStep(`1/5 构建表格前端产物（XiaHua v${APP_VERSION}）`);
+  logStep(`1/5 构建独立表格与独立流程图前端产物（XiaHua v${APP_VERSION}）`);
   execFileSync(process.execPath, [path.join(__dirname, 'build-tables-editor.mjs')], {
+    cwd: DESKTOP_ROOT,
+    stdio: 'inherit',
+  });
+  execFileSync(process.execPath, [path.join(__dirname, 'build-flowchart-editor.mjs')], {
     cwd: DESKTOP_ROOT,
     stdio: 'inherit',
   });
@@ -541,6 +545,7 @@ function main() {
       'assets/**/*',
       'renderer/**/*',
       'tables-backend/**/*',
+      'flowchart-backend/**/*',
       'browser-backend/**/*',
       '!node_modules/**',
     ],

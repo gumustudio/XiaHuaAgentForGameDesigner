@@ -88,6 +88,51 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
     sendToRenderer('xiahua:tables:file-changed', evt);
   });
 
+  // 实时监听 AI 改表历史（backups/history.json）：即使表格尚未在 Univer 打开，AI 修改或撤回表格时也能实时推送通知并点亮顶栏小绿点
+  let backupsWatcher = null;
+  let historyDebounce = null;
+  let lastBroadcastHistoryKey = '';
+  try {
+    fs.mkdirSync(backupsDir, { recursive: true });
+    const historyFile = path.join(backupsDir, 'history.json');
+    if (fs.existsSync(historyFile)) {
+      const initArr = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
+      const last = Array.isArray(initArr) && initArr.length > 0 ? initArr[initArr.length - 1] : null;
+      if (last?.editId) {
+        lastBroadcastHistoryKey = `${last.editId}:${Boolean(last.reverted)}`;
+      }
+    }
+    backupsWatcher = fs.watch(backupsDir, { persistent: false }, (_evtType, fileName) => {
+      if (fileName && !String(fileName).toLowerCase().startsWith('history.json')) return;
+      if (historyDebounce) clearTimeout(historyDebounce);
+      historyDebounce = setTimeout(() => {
+        historyDebounce = null;
+        try {
+          if (!fs.existsSync(historyFile)) return;
+          const arr = JSON.parse(fs.readFileSync(historyFile, 'utf8'));
+          const last = Array.isArray(arr) && arr.length > 0 ? arr[arr.length - 1] : null;
+          if (!last?.editId) return;
+          const key = `${last.editId}:${Boolean(last.reverted)}`;
+          if (key === lastBroadcastHistoryKey) return;
+          lastBroadcastHistoryKey = key;
+          sendToRenderer('xiahua:tables:ai-edited', {
+            editId: last.editId,
+            filePath: last.filePath || '',
+            fileName: last.fileName || '',
+            sheet: last.sheet || '',
+            reverted: Boolean(last.reverted),
+            createdAt: last.createdAt || '',
+          });
+        } catch {
+          // ignore transient json read error
+        }
+      }, 150);
+    });
+    backupsWatcher.on('error', () => {});
+  } catch {
+    backupsWatcher = null;
+  }
+
   const settingsReader = createSettingsReader(settingsDir, (snapshot) => {
     sendToRenderer('xiahua:tables:settings-updated', snapshot);
   });
@@ -256,6 +301,8 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
 
   return {
     dispose() {
+      if (historyDebounce) clearTimeout(historyDebounce);
+      try { backupsWatcher?.close(); } catch {}
       openLockStore.dispose();
       fileWatcher.disposeAll();
       settingsReader.dispose();

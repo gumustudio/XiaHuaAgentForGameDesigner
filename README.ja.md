@@ -105,12 +105,12 @@
   <img src="docs/images/browser-copilot.png" alt="独立実ブラウザ作業台と AI CDP 操作" width="94%" />
 </div>
 
-### 4. チャット横で即座に描く「AI 状態遷移図・フローチャートキャンバス」
+### 4. AI リアルタイム更新 ＆ 緑ドット通知付き「独立フローチャート作業台」
 
-Boss の多段階 AI 状態遷移図、ゲームループ、クエスト分岐を自然言語から `.flow.json` として生成し、`dagre` 自動整列で **React Flow** キャンバスへ即座に描画。**Mermaid** コードコピーや高解像度 **PNG** 出力にワンクリックで対応します。
+Univer やブラウザと同階層のフル画面 **React Flow** 作業台を搭載。チャットで仕様を伝えるだけで Boss の多段階 AI 状態遷移図やゲームループを `.flow.json` として生成・更新し、裏で `dagre` 自動整列とリアルタイム描画を行ってトップバーのアイコンに**緑の更新ドット**を点灯します。**Mermaid** コピーや高解像度 **PNG** 出力にワンクリックで対応します。
 
 <div align="center">
-  <img src="docs/images/flowchart-canvas.png" alt="Boss AI 状態遷移図フローチャートキャンバス" width="94%" />
+  <img src="docs/images/flowchart-canvas.png" alt="独立フル画面 Boss AI 状態遷移図フローチャート作業台" width="94%" />
 </div>
 
 ### 5. 4 大ゲームエンジン `on-demand` MCP 直結 ＆ 自己進化するスキル工房
@@ -152,8 +152,9 @@ Node 24 同梱の高速ワンステップインストーラーにより **Node.j
 ```mermaid
 flowchart LR
   Shell["Electron デスクトップシェル<br/>ブランチ切替 · トレイ · ネイティブ CDP 制御"] --> DSH["DeepSeek Harness コア (v0.3)<br/>セッション · 企画モード · 定期実行 · Office"]
-  Shell --> Univer["独立 Univer 作業台 (v1.6)<br/>担当行フィルタ · 3-Way マージ · 競合ロック"]
-  Shell --> Browser["独立実ブラウザ作業台<br/>ログイン保持 · ネイティブ CDP · 人間引き継ぎ"]
+  Shell --> Univer["独立 Univer 作業台 (v1.6)<br/>担当行フィルタ · 3-Way マージ · 緑ドット通知"]
+  Shell --> Flowchart["独立フローチャート作業台<br/>AI リアルタイム更新 · Dagre · 緑ドット通知"]
+  Shell --> Browser["独立実ブラウザ作業台<br/>ログイン保持 · ネイティブ CDP · 緑ドット通知"]
   DSH --> P1["テーブル機能群<br/>高速横断索引 · 無損失 OOXML · 外科的 Diff"]
   DSH --> P2["知識ベース＆長期記憶<br/>3 層仮想フォルダ · 段階的開示 · AutoDream"]
   DSH --> P3["4 大エンジン＆環境<br/>UE · Unity · Godot · Cocos On-Demand MCP"]

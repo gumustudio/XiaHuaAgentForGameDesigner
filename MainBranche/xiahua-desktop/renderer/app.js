@@ -11,7 +11,8 @@
     headerTableSearch: document.getElementById('header-table-search'),
     headerSearchDropdown: document.getElementById('header-search-dropdown'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
-    btnSidebarFlowchart: document.getElementById('btn-sidebar-flowchart'),
+    btnModeTables: document.getElementById('mode-tables'),
+    btnModeFlowchart: document.getElementById('mode-flowchart'),
     btnModeBrowser: document.getElementById('mode-browser'),
     btnDshStatus: document.getElementById('btn-dsh-status'),
     statusText: document.getElementById('status-text'),
@@ -26,6 +27,7 @@
     dshOverlayActions: document.getElementById('dsh-overlay-actions'),
     btnRetryDsh: document.getElementById('btn-retry-dsh'),
     tablesLayer: document.getElementById('tables-layer'),
+    flowchartLayer: document.getElementById('flowchart-layer'),
     browserLayer: document.getElementById('browser-layer'),
 
     // Popover & Modal & Toast
@@ -74,6 +76,8 @@
   let toastTimer = null;
   let tablesEditor = null;
   let tablesBundlePromise = null;
+  let flowchartEditor = null;
+  let flowchartBundlePromise = null;
   let cachedProjectTables = null;
   let branchState = { loaded: false, activeProfileId: '', activeProfile: null, profiles: [] };
   let branchStateSig = '';
@@ -133,14 +137,62 @@
     return tablesBundlePromise;
   }
 
-  function updateTablesModeUnreadDot(unreadCount) {
-    const tablesBtn = els.modeButtons.find((btn) => btn.dataset.mode === 'tables');
+  function loadFlowchartEditorAssets() {
+    if (flowchartBundlePromise) return flowchartBundlePromise;
+    flowchartBundlePromise = new Promise((resolve, reject) => {
+      if (!document.querySelector('link[data-xiahua-flowchart-css]')) {
+        const link = document.createElement('link');
+        link.rel = 'stylesheet';
+        link.href = 'flowchart-editor.bundle.css';
+        link.dataset.xiahuaFlowchartCss = '1';
+        document.head.appendChild(link);
+      }
+      if (window.XiaHuaFlowchartEditor?.create) {
+        resolve();
+        return;
+      }
+      const script = document.createElement('script');
+      script.src = 'flowchart-editor.bundle.js';
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error('无法加载 flowchart-editor.bundle.js，请先运行 build-flowchart-editor.mjs'));
+      document.body.appendChild(script);
+    });
+    return flowchartBundlePromise;
+  }
+
+  function updateTablesModeUnreadDot(unreadCount, latestFileName = '') {
+    const tablesBtn = els.btnModeTables || els.modeButtons.find((btn) => btn.dataset.mode === 'tables');
     if (!tablesBtn) return;
     const hasUnread = Number(unreadCount || 0) > 0 && currentMode !== 'tables';
     tablesBtn.classList.toggle('has-unread-dot', hasUnread);
     tablesBtn.title = hasUnread
-      ? `独立表格工作台（有 ${unreadCount} 张已打开表格刚刚同步了最新磁盘修改）`
+      ? `独立表格工作台（AI 刚刚更新了表格${latestFileName ? `：${latestFileName}` : ''}，点击切换查看）`
       : '独立表格工作台（Univer）';
+  }
+
+  function updateFlowchartModeUnreadDot(unreadCount, latestFileName = '') {
+    const flowBtn = els.btnModeFlowchart || els.modeButtons.find((btn) => btn.dataset.mode === 'flowchart');
+    if (!flowBtn) return;
+    const hasUnread = Number(unreadCount || 0) > 0 && currentMode !== 'flowchart';
+    flowBtn.classList.toggle('has-unread-dot', hasUnread);
+    flowBtn.title = hasUnread
+      ? `独立流程图工作台（AI 刚刚生成/更新了流程图${latestFileName ? `：${latestFileName}` : ''}，点击切换查看）`
+      : '独立流程图工作台（支持 AI 实时生成更新与 Mermaid / PNG 导出）';
+  }
+
+  async function ensureFlowchartEditorMounted() {
+    if (flowchartEditor) return flowchartEditor;
+    await loadFlowchartEditorAssets();
+    if (!flowchartEditor && window.XiaHuaFlowchartEditor?.create) {
+      flowchartEditor = window.XiaHuaFlowchartEditor.create(els.flowchartLayer, {
+        showToast,
+        isDark: () => document.body.hasAttribute('data-ds-dark-theme'),
+        isVisible: () => currentMode === 'flowchart',
+        onUnreadUpdateChange: (count, latestFile) => updateFlowchartModeUnreadDot(count, latestFile),
+      });
+      window.__XIAHUA_FLOWCHART_EDITOR__ = flowchartEditor;
+    }
+    return flowchartEditor;
   }
 
   async function ensureTablesEditorMounted() {
@@ -204,7 +256,9 @@
 
     if (mode === 'chat') {
       els.tablesLayer.classList.add('is-inactive');
+      els.flowchartLayer?.classList.add('is-inactive');
       tablesEditor?.setVisible(false);
+      flowchartEditor?.setVisible(false);
       browserDock?.setVisible(false);
       try {
         els.dshWebview.focus();
@@ -216,7 +270,8 @@
 
     if (mode === 'tables') {
       els.tablesLayer.classList.remove('is-inactive');
-      els.btnSidebarFlowchart?.classList.remove('active');
+      els.flowchartLayer?.classList.add('is-inactive');
+      flowchartEditor?.setVisible(false);
       browserDock?.setVisible(false);
       updateTablesModeUnreadDot(0);
       void ensureTablesEditorMounted()
@@ -231,10 +286,29 @@
       return;
     }
 
-    if (mode === 'browser') {
+    if (mode === 'flowchart') {
       els.tablesLayer.classList.add('is-inactive');
       tablesEditor?.setVisible(false);
-      els.btnSidebarFlowchart?.classList.remove('active');
+      browserDock?.setVisible(false);
+      els.flowchartLayer?.classList.remove('is-inactive');
+      updateFlowchartModeUnreadDot(0);
+      void ensureFlowchartEditorMounted()
+        .then((editor) => {
+          if (!editor) return;
+          editor.setDarkMode(document.body.hasAttribute('data-ds-dark-theme'));
+          editor.setVisible(currentMode === 'flowchart');
+        })
+        .catch((err) => {
+          showToast(err instanceof Error ? err.message : '加载流程图工作台失败');
+        });
+      return;
+    }
+
+    if (mode === 'browser') {
+      els.tablesLayer.classList.add('is-inactive');
+      els.flowchartLayer?.classList.add('is-inactive');
+      tablesEditor?.setVisible(false);
+      flowchartEditor?.setVisible(false);
       browserDock?.setVisible(true);
       updateBrowserModeIndicator({ aiOperating: false, hasUnread: false });
       return;
@@ -279,8 +353,7 @@
     const isDark = Boolean(res.isDark);
     document.body.toggleAttribute('data-ds-dark-theme', isDark);
     tablesEditor?.setDarkMode(isDark);
-    const isFlowActive = Boolean(currentMode === 'chat' && res.flowchart?.expanded && res.flowchart?.activeKind === 'xiahua-flowchart');
-    els.btnSidebarFlowchart?.classList.toggle('active', isFlowActive);
+    flowchartEditor?.setDarkMode(isDark);
     if (res.profilesState) {
       updateBranchSwitcherUI(res.profilesState);
     }
@@ -451,19 +524,11 @@
     }
   }
 
-  async function toggleDshFlowchart() {
-    if (currentMode !== 'chat') setMode('chat');
-    const res = await invokeDshTablesBridge(`(() => {
-      const b = window.__XIAHUA_FLOWCHART_BRIDGE__;
-      if (!b) return { ok: false, reason: 'bridge-missing' };
-      return b.toggleFlowchart();
-    })()`);
-    if (res?.ok) {
-      els.btnSidebarFlowchart?.classList.toggle('active', Boolean(res.expanded));
-    } else if (res?.reason === 'no-session') {
-      showToast('请先在左侧选择或新建一个会话，再打开右侧「流程图」画布');
-    } else {
-      showToast('正在等待流程图插件就绪...');
+  async function openStandaloneFlowchart(fileName = '', targetCwd = '') {
+    setMode('flowchart');
+    const editor = await ensureFlowchartEditorMounted().catch(() => null);
+    if (editor && (fileName || targetCwd)) {
+      await editor.openFile(fileName, targetCwd);
     }
   }
 
@@ -1230,6 +1295,19 @@
       if (payload && typeof payload.filePath === 'string' && payload.filePath.trim()) {
         void openTableInStandaloneEditor(payload.filePath, { projectName: payload.projectName || '' });
       }
+    } else if (event.channel === 'xiahua:open-flowchart-page') {
+      const payload = event.args?.[0];
+      void openStandaloneFlowchart(payload?.file || '', payload?.cwd || '');
+    } else if (event.channel === 'xiahua:flowchart-ai-event') {
+      const evt = event.args?.[0];
+      if (evt) {
+        if (currentMode !== 'flowchart' && evt.type !== 'deleted') {
+          updateFlowchartModeUnreadDot(1, evt.file || '');
+        }
+        void ensureFlowchartEditorMounted()
+          .then((editor) => editor?.handleExternalEvent?.(evt))
+          .catch(() => {});
+      }
     } else if (event.channel === 'xiahua:open-browser-dock') {
       const payload = event.args?.[0];
       openStandaloneBrowser(payload?.url || '');
@@ -1241,10 +1319,6 @@
   // Top header events
   els.modeButtons.forEach((btn) => {
     btn.addEventListener('click', () => setMode(btn.dataset.mode));
-  });
-
-  els.btnSidebarFlowchart?.addEventListener('click', () => {
-    void toggleDshFlowchart();
   });
 
   els.headerTableSearch.addEventListener('focus', () => {
@@ -1442,14 +1516,14 @@
                 <span class="wf-badge">3</span>
                 <div>
                   <div class="guide-legend-title">中央主工作区</div>
-                  <div class="guide-legend-desc">AI 策划对话助手，或切换至独立表格 / 独立浏览器工作台</div>
+                  <div class="guide-legend-desc">AI 策划对话助手，或一键切换至独立表格 / 独立流程图 / 独立浏览器工作台</div>
                 </div>
               </div>
               <div class="guide-legend-item" data-zone="right">
                 <span class="wf-badge">4</span>
                 <div>
-                  <div class="guide-legend-title">右侧辅助面板</div>
-                  <div class="guide-legend-desc">在对话页旁协同浏览项目表格树（双击开表）与流程图画布</div>
+                  <div class="guide-legend-title">右侧策划表格树</div>
+                  <div class="guide-legend-desc">在对话页旁快速浏览与检索项目配表（双击直接在表格工作台打开）</div>
                 </div>
               </div>
             </div>
@@ -1480,7 +1554,7 @@
                 <span class="guide-step-num">03</span>
                 <span class="guide-step-title">调用技能与画布</span>
               </div>
-              <div class="guide-step-desc">输入 / 唤起引擎技能，协同画流程图或切换独立浏览器查资料。</div>
+              <div class="guide-step-desc">输入 / 唤起引擎技能，AI 修改表格/流程图/网页时顶栏亮绿点实时提醒。</div>
               <button type="button" class="guide-step-link" data-guide-action="panel-skills">查看技能 →</button>
             </div>
           </div>
@@ -1650,6 +1724,22 @@
       window.__XIAHUA_BROWSER_DOCK__ = browserDock;
       window.__XIAHUA_BROWSER_WORKBENCH__ = browserDock;
     }
+
+    // 监听后台磁盘上的流程图与表格 AI 修改事件：即使尚未切入过该独立页面，也能实时预热更新并点亮顶栏小绿点
+    api.flowchart?.onChanged?.((evt) => {
+      if (currentMode !== 'flowchart' && evt?.type !== 'deleted') {
+        updateFlowchartModeUnreadDot(1, evt?.file || '');
+      }
+      void ensureFlowchartEditorMounted()
+        .then((editor) => editor?.handleExternalEvent?.(evt))
+        .catch(() => {});
+    });
+
+    api.tables?.onAiEdited?.((evt) => {
+      if (currentMode !== 'tables') {
+        updateTablesModeUnreadDot(1, evt?.fileName || '');
+      }
+    });
 
     const initialState = await api.getDshState();
     renderDshState(initialState);

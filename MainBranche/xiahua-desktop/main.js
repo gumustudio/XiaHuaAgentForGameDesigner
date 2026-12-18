@@ -5,6 +5,7 @@ const net = require('net');
 const path = require('path');
 const { pathToFileURL } = require('url');
 const { registerTablesIpc } = require('./tables-backend/ipc-register');
+const { registerFlowchartIpc } = require('./flowchart-backend/ipc-register');
 const { createBrowserCdpController } = require('./browser-backend/cdp-controller');
 const { createBrowserControlServer } = require('./browser-backend/http-server');
 
@@ -88,6 +89,7 @@ let mainWindow = null;
 let tray = null;
 let dshChild = null;
 let tablesIpcHandle = null;
+let flowchartIpcHandle = null;
 let browserController = null;
 let browserControlServer = null;
 let isQuitting = false;
@@ -183,6 +185,11 @@ function quitApplicationCompletely() {
   isQuitting = true;
   try {
     tablesIpcHandle?.dispose();
+  } catch {
+    // ignore
+  }
+  try {
+    flowchartIpcHandle?.dispose();
   } catch {
     // ignore
   }
@@ -522,6 +529,11 @@ tablesIpcHandle = registerTablesIpc({
   dataDir: XIAHUA_DATA_DIR,
   tablesCacheDir: XIAHUA_PATHS.tablesCacheDir,
   dshHome: DSH_HOME,
+  getMainWindow: () => mainWindow,
+});
+flowchartIpcHandle = registerFlowchartIpc({
+  ipcMain,
+  dataDir: XIAHUA_DATA_DIR,
   getMainWindow: () => mainWindow,
 });
 

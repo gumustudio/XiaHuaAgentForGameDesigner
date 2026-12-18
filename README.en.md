@@ -109,14 +109,14 @@ Researching competitor wikis, authenticated internal docs (Feishu / Confluence /
   <img src="docs/images/browser-copilot.png" alt="Standalone Persistent Real Browser Workbench with AI CDP Control" width="94%" />
 </div>
 
-### 4. Side-by-Side AI State-Machine & Gameplay Flowchart Canvas
+### 4. Standalone AI State-Machine & Gameplay Flowchart Workbench
 
-Design Boss multi-phase AI state machines, core combat loops, quest branches, and UI flows without leaving your workspace:
+Design Boss multi-phase AI state machines, core combat loops, quest branches, and UI flows on a full-window standalone **React Flow** page (peer to Univer & Browser):
 
-- Describe mechanics in chat and AI generates semantic `.flow.json` graphs laid out overlap-free via `dagre` on a native **React Flow** canvas—featuring 5 game-design node types, interactive editing, and one-click **Mermaid** code or high-DPI **PNG** export.
+- Describe or revise mechanics in chat and AI generates or updates semantic `.flow.json` graphs laid out overlap-free via `dagre`, hot-reloading the standalone Flowchart Workbench in real time and lighting up a **green update dot** on the topbar icon—complete with 5 game-design node types, unsaved edit protection, and one-click **Mermaid** / high-DPI **PNG** export.
 
 <div align="center">
-  <img src="docs/images/flowchart-canvas.png" alt="Split-Screen Boss 3-Phase AI State Machine Flowchart Canvas" width="94%" />
+  <img src="docs/images/flowchart-canvas.png" alt="Standalone Full-Window Boss 3-Phase AI State Machine Flowchart Workbench" width="94%" />
 </div>
 
 ### 5. Four Game Engines `on-demand` MCP & Self-Evolving Hot-Reload Skills
@@ -159,8 +159,9 @@ Built strictly as declarative plugins on top of **DeepSeek Harness (`dsh` v0.3 /
 ```mermaid
 flowchart LR
   Shell["Electron Workbench Shell<br/>Branch Switcher · Tray · Native CDP Controller"] --> DSH["DeepSeek Harness Microkernel (v0.3)<br/>Sessions · Game Designer Mode · Schedule · Office"]
-  Shell --> Univer["Standalone Univer Workbench (v1.6)<br/>Only Mine · 3-Way Cell Merge · Dirty Lock"]
-  Shell --> Browser["Standalone Real Browser<br/>Persistent Login · Native CDP · Human Takeover"]
+  Shell --> Univer["Standalone Univer Workbench (v1.6)<br/>Only Mine · 3-Way Merge · Green Update Dot"]
+  Shell --> Flowchart["Standalone Flowchart Workbench<br/>Live AI Hot-Reload · Dagre · Green Update Dot"]
+  Shell --> Browser["Standalone Real Browser<br/>Persistent Login · Native CDP · Green Update Dot"]
   DSH --> P1["Spreadsheet Suite<br/>Cross-Table Index · Lossless OOXML · Surgical Diff"]
   DSH --> P2["Knowledge & Memory<br/>3-Tier Virtual KB · Progressive Disclosure · AutoDream"]
   DSH --> P3["Engines & Branches<br/>UE · Unity · Godot · Cocos On-Demand MCP"]

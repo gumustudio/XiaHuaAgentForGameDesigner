@@ -8,10 +8,11 @@
   "scripts": {
     "start": "electron .",
     "build:tables": "node scripts/build-tables-editor.mjs",
+    "build:flowchart": "node scripts/build-flowchart-editor.mjs",
     "check:upstream": "node ../xiahua/scripts/check-upstream-updates.mjs",
     "dist:win": "node scripts/package-win.mjs",
     "dist:win:dir": "node scripts/package-win.mjs --dir",
-    "postinstall": "node scripts/build-tables-editor.mjs"
+    "postinstall": "node scripts/build-tables-editor.mjs && node scripts/build-flowchart-editor.mjs"
   },
   "devDependencies": {
     "electron": "45.4.1",

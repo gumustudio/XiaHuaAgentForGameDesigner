@@ -3,25 +3,76 @@
  *
  * 注册 `xiahua_flowchart` 工具（支持 list / read / save）：
  * - AI 只需提供语义化 nodes 与 edges；未提供坐标或 autoLayout !== false 时自动用 dagre 计算无重叠坐标；
- * - 保存至当前会话工作区 `flowcharts/<name>.flow.json` 并实时广播到右侧画布刷新渲染。
+ * - 保存至当前项目工作区 `flowcharts/<name>.flow.json`，并实时通知外层「独立流程图工作台」页面热刷新渲染与点亮顶栏小绿点提醒。
  */
+import { existsSync, mkdirSync, statSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
+
 export const name = 'xiahua-flowchart-tool'
 export const inject = ['tools', 'workingDirectory']
+
+function isValidDir(p: unknown): p is string {
+  if (typeof p !== 'string' || !p.trim()) return false
+  try {
+    return existsSync(p) && statSync(p).isDirectory()
+  } catch {
+    return false
+  }
+}
+
+function isInternalRuntimeCwd(cwd: string): boolean {
+  const norm = resolve(cwd).replace(/\\/g, '/').toLowerCase()
+  return norm.endsWith('/deepseek-harness') || norm.endsWith('/dsh-runtime') || norm.includes('/deepseek-harness/')
+}
+
+async function resolveEffectiveFlowWorkspace(ctx: any, exec: any): Promise<string> {
+  // 优先检查当前活跃的游戏项目分支目录（确保与外层独立流程图工作台 100% 指向同一目录）
+  let profileDir = ''
+  try {
+    const settingsSvc = typeof ctx.get === 'function' ? ctx.get('xiahuaSettings') : ctx.xiahuaSettings
+    const profile = typeof settingsSvc?.getActiveProfile === 'function' ? settingsSvc.getActiveProfile() : null
+    if (isValidDir(profile?.projectFolder)) {
+      profileDir = resolve(profile.projectFolder)
+    } else if (isValidDir(profile?.excelFolder)) {
+      profileDir = resolve(profile.excelFolder)
+    }
+  } catch {
+    // ignore
+  }
+
+  let sessionCwd = ''
+  try {
+    sessionCwd = exec?.agent ? await ctx.workingDirectory.ensure(exec.agent, exec.signal) : ''
+  } catch {
+    sessionCwd = ''
+  }
+
+  if (sessionCwd && isValidDir(sessionCwd) && !isInternalRuntimeCwd(sessionCwd)) {
+    return resolve(sessionCwd)
+  }
+  if (profileDir) {
+    return profileDir
+  }
+  const fallback = join(resolveXiaHuaPaths().dataDir, 'workspace')
+  mkdirSync(fallback, { recursive: true })
+  return fallback
+}
 
 export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_flowchart',
     description:
-      '管理与生成通用游戏策划流程图 / 状态机（.flow.json，存储于当前工作区 flowcharts/ 目录），支持 list / read / save。' +
+      '管理与生成通用游戏策划流程图 / 状态机（.flow.json，存储于当前项目工作区 flowcharts/ 目录），支持 list / read / save。' +
       '执行 save 时只需传入语义化的 nodes（type 可选 terminal 开始/结束、action 行为/动作、state 状态/阶段、condition 条件分支、group 分组/注释）与 edges，' +
-      '未传坐标或 autoLayout 为 true 时自动用 dagre 排版并实时在右侧「流程图」画布渲染展示。',
+      '未传坐标或 autoLayout 为 true 时自动用 dagre 排版，并实时同步到虾滑外层「独立流程图工作台」（顶栏第 3 个流程图按钮，后台修改时会自动刷新画布并点亮小绿点提醒策划查看）。',
     parameters: {
       type: 'object',
       properties: {
         action: {
           type: 'string',
           enum: ['list', 'read', 'save'],
-          description: '操作类型：list 列出工作区 flowcharts/ 下的流程图；read 读取指定流程图；save 新建或覆写流程图并自动排版。',
+          description: '操作类型：list 列出工作区 flowcharts/ 下的流程图；read 读取指定流程图；save 新建或更新流程图并自动排版。',
         },
         name: {
           type: 'string',
@@ -94,18 +145,18 @@ export function apply(ctx: any): void {
       if (!svc) {
         return JSON.stringify({ ok: false, error: 'xiahuaFlowchart 宿主服务未挂载' })
       }
-      const cwd = exec?.agent ? await ctx.workingDirectory.ensure(exec.agent, exec.signal) : process.cwd()
+      const cwd = await resolveEffectiveFlowWorkspace(ctx, exec)
       const action = String(args?.action || '').trim()
 
       if (action === 'list') {
         const res = svc.list(cwd)
-        return JSON.stringify({ ok: true, dir: res.dir, count: res.files.length, files: res.files })
+        return JSON.stringify({ ok: true, cwd, dir: res.dir, count: res.files.length, files: res.files })
       }
 
       if (action === 'read') {
         if (!args?.name) return JSON.stringify({ ok: false, error: 'read 操作必须提供 name 参数' })
         const res = svc.read(cwd, args.name)
-        return JSON.stringify({ ok: true, file: res.file, filePath: res.filePath, doc: res.doc })
+        return JSON.stringify({ ok: true, cwd, file: res.file, filePath: res.filePath, doc: res.doc })
       }
 
       if (action === 'save') {
@@ -123,10 +174,11 @@ export function apply(ctx: any): void {
             nodes: args.nodes,
             edges: Array.isArray(args.edges) ? args.edges : [],
           },
-          { autoLayout, source: 'ai', openInSidebar: true },
+          { autoLayout, source: 'ai', openInSidebar: false },
         )
         return JSON.stringify({
           ok: true,
+          cwd,
           file: res.file,
           filePath: res.filePath,
           title: res.doc.title,
@@ -134,7 +186,7 @@ export function apply(ctx: any): void {
           nodeCount: res.doc.nodes.length,
           edgeCount: res.doc.edges.length,
           autoLayoutApplied: autoLayout,
-          message: `已保存流程图至 ${res.filePath} 并同步刷新右侧「流程图」画布。`,
+          message: `已保存流程图至 ${res.filePath}，独立「流程图」页面已实时同步刷新（顶栏流程图图标已点亮绿点提醒，可提示策划点击顶栏流程图按钮查看）。`,
         })
       }
 

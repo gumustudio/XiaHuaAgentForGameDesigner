@@ -57,6 +57,20 @@ if ((Test-Path $FlowchartDir) -and (-not (Test-Path (Join-Path $FlowchartDir 'no
   }
 }
 
+$FlowBundleJs = Join-Path $DesktopDir 'renderer\flowchart-editor.bundle.js'
+if (-not (Test-Path $FlowBundleJs)) {
+  Write-Host '[XiaHua V2 Desktop] 正在构建独立流程图工作台离线包...'
+  Push-Location $DesktopDir
+  try {
+    & npm.cmd run build:flowchart
+    if ($LASTEXITCODE -ne 0) {
+      throw "build:flowchart 失败，退出码: $LASTEXITCODE"
+    }
+  } finally {
+    Pop-Location
+  }
+}
+
 $BootstrapScript = Join-Path $MainRoot 'xiahua\scripts\bootstrap-profile.cjs'
 if (Test-Path $BootstrapScript) {
   & node.exe $BootstrapScript --install-community

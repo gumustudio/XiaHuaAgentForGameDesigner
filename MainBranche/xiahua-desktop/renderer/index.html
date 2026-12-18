@@ -62,7 +62,7 @@
         </div>
 
         <div class="mode-group">
-          <button id="btn-sidebar-flowchart" class="icon-btn" type="button" title="展开/收起右侧「流程图」画布（支持与对话分屏协同）">
+          <button id="mode-flowchart" class="icon-btn mode-btn" data-mode="flowchart" type="button" title="独立流程图工作台（支持 AI 实时生成更新与 Mermaid / PNG 导出）">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <rect x="6" y="2.2" width="4" height="3.2" rx="0.8" />
               <rect x="2.2" y="10.4" width="4" height="3.2" rx="0.8" />
@@ -120,6 +120,9 @@
 
         <!-- 独立表格编辑器页面（Univer 官方开源 Preset，与 DSH 完全独立；切回对话时保持挂载不丢状态） -->
         <section id="tables-layer" class="tables-layer is-inactive" aria-label="独立表格工作台"></section>
+
+        <!-- 独立流程图工作台页面（React Flow + Dagre，与 Univer 同级独立挂载；AI 生成/修改实时同步并点亮小绿点） -->
+        <section id="flowchart-layer" class="flowchart-layer is-inactive" aria-label="独立流程图工作台"></section>
 
         <!-- 独立浏览器工作台页面（原生多标签 Chromium webview，与 Univer 同级独立挂载；切回对话时保持页面与登录态不丢失） -->
         <section id="browser-layer" class="browser-layer is-inactive" aria-label="独立浏览器工作台">

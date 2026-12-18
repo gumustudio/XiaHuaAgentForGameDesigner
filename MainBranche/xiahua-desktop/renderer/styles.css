@@ -458,22 +458,23 @@ body {
   color: var(--dsw-alias-state-business-primary);
 }
 
+/* 独立页面（表格 / 流程图 / 浏览器）在后台被 AI 修改或生成新内容时的顶栏小绿点提醒 */
 .icon-btn.has-unread-dot::after,
 .icon-btn.is-ai-operating::after {
   content: '';
   position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
+  top: 3.5px;
+  right: 3.5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--dsw-alias-state-business-primary, #2563eb);
+  background: #22c55e;
   box-shadow: 0 0 0 1.5px var(--dsw-specific-sidebar-fill, #ffffff);
   pointer-events: none;
 }
 
 .icon-btn.is-ai-operating::after {
-  animation: browser-ai-beacon 1.2s ease-in-out infinite;
+  animation: browser-ai-beacon 1.1s ease-in-out infinite;
 }
 
 .header-search-box {
@@ -1053,8 +1054,9 @@ body {
   color: var(--dsw-alias-label-primary);
 }
 
-/* 独立表格工作台层（不销毁实例，保持真实宽高以便 Univer 保留滚动位置与编辑状态） */
-.tables-layer {
+/* 独立表格工作台层 & 独立流程图工作台层（不销毁实例，保持真实宽高以保留滚动/缩放视口与未保存编辑状态） */
+.tables-layer,
+.flowchart-layer {
   position: absolute;
   inset: 0;
   z-index: 5;
@@ -1065,7 +1067,8 @@ body {
   background: var(--dsw-alias-bg-base);
 }
 
-.tables-layer.is-inactive {
+.tables-layer.is-inactive,
+.flowchart-layer.is-inactive {
   visibility: hidden;
   opacity: 0;
   pointer-events: none;

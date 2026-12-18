@@ -109,14 +109,14 @@
   <img src="docs/images/browser-copilot.png" alt="独立持久化真浏览器工作台与 AI 网页操控提纯" width="94%" />
 </div>
 
-### 4. 对话左右分屏直出的「AI 状态机与玩法流程图画布」
+### 4. AI 实时联动 + 绿点提醒的「独立状态机与玩法流程图工作台」
 
 写 Boss 机制、核心玩法循环、任务剧情分支或 UI 交互流时，无需再切去外部画图软件手动画框连线：
 
-- 在对话中描述机制逻辑，AI 即可直接生成语义化节点与连线（`.flow.json`），自动调用 `dagre` 完成无重叠排版并在右侧 **React Flow** 画布实时渲染；内置 5 类通用策划节点（开始/结束、行为/动作、状态/阶段、条件分支、分组/注释），支持手动拖拽微调、一键复制 **Mermaid** 代码或导出高清 **PNG** 贴入策划案。
+- **与 Univer 同级的全幅独立流程图页面**：在对话中描述机制逻辑，AI 即可直接生成或修改语义化节点与连线（`.flow.json`），后台实时通过 `dagre` 完成无重叠排版、同步刷新到独立 **React Flow** 工作台，并在顶栏图标点亮**小绿点提醒**；内置 5 类通用策划节点，支持防冲突未保存保护、一键复制 **Mermaid** 代码或导出高清 **PNG**。
 
 <div align="center">
-  <img src="docs/images/flowchart-canvas.png" alt="对话分屏协同的 Boss 三阶段 AI 状态机流程图画布" width="94%" />
+  <img src="docs/images/flowchart-canvas.png" alt="独立全幅流程图工作台：Boss 三阶段 AI 状态机" width="94%" />
 </div>
 
 ### 5. 四大游戏引擎 `on-demand` MCP 直连 & 可自我进化的热插拔技能工坊
@@ -159,8 +159,9 @@
 ```mermaid
 flowchart LR
   Shell["Electron 桌面工作台外壳<br/>多分支切换 · 托盘秒开 · 原生 CDP 控制器"] --> DSH["DeepSeek Harness 微内核 (v0.3)<br/>多会话 · 虾滑策划模式 · 定时任务 · Office"]
-  Shell --> Univer["独立 Univer 表格工作台 (v1.6)<br/>只看自己 · 三路单元格合并 · 脏锁协同"]
-  Shell --> Browser["独立真浏览器工作台<br/>保留登录态 · 原生 CDP 操控 · 随时人工接管"]
+  Shell --> Univer["独立 Univer 表格工作台 (v1.6)<br/>只看自己 · 三路单元格合并 · 绿点提醒"]
+  Shell --> Flowchart["独立 React Flow 流程图工作台<br/>AI 实时生成更新 · Dagre 排版 · 绿点提醒"]
+  Shell --> Browser["独立真浏览器工作台<br/>保留登录态 · 原生 CDP 操控 · 绿点提醒"]
   DSH --> P1["配表全栈套件<br/>毫秒跨表索引 · OOXML 无损回写 · Diff 手术撤回"]
   DSH --> P2["知识库与长期记忆<br/>三层虚拟目录 · 三级渐进披露 · AutoDream"]
   DSH --> P3["四大引擎与分支联动<br/>UE · Unity · Godot · Cocos 按需 MCP"]
