@@ -458,7 +458,8 @@ body {
   color: var(--dsw-alias-state-business-primary);
 }
 
-.icon-btn.has-unread-dot::after {
+.icon-btn.has-unread-dot::after,
+.icon-btn.is-ai-operating::after {
   content: '';
   position: absolute;
   top: 4px;
@@ -469,6 +470,10 @@ body {
   background: var(--dsw-alias-state-business-primary, #2563eb);
   box-shadow: 0 0 0 1.5px var(--dsw-specific-sidebar-fill, #ffffff);
   pointer-events: none;
+}
+
+.icon-btn.is-ai-operating::after {
+  animation: browser-ai-beacon 1.2s ease-in-out infinite;
 }
 
 .header-search-box {
@@ -657,83 +662,55 @@ body {
   display: flex;
   flex-direction: row;
   background: var(--dsw-alias-bg-base);
-  z-index: 1;
+  z-index: 2;
 }
 
 .dsh-chat-pane {
   position: relative;
   flex: 1 1 0%;
-  min-width: 420px;
+  min-width: 0;
   min-height: 0;
   display: flex;
   background: var(--dsw-alias-bg-base);
 }
 
-/* 拖拽分屏宽度时禁用 webview 指针捕获，防止鼠标移过 webview 丢失拖拽事件 */
-body.is-resizing-browser webview {
-  pointer-events: none !important;
-}
-
-.browser-dock-resizer {
-  width: 5px;
-  margin-left: -2px;
-  margin-right: -2px;
-  flex: 0 0 5px;
-  cursor: col-resize;
-  position: relative;
-  z-index: 12;
-  background: transparent;
-  transition: background 140ms ease;
-}
-
-.browser-dock-resizer::after {
-  content: '';
+/* 独立浏览器工作台页面（与 Univer .tables-layer 同级全幅独立页面；不激活时置于底层保持 100% 视口尺寸与登录态，不销毁实例） */
+.browser-layer {
   position: absolute;
-  top: 0;
-  bottom: 0;
-  left: 2px;
-  width: 1px;
-  background: var(--dsw-alias-border-l2);
-  transition: background 140ms ease, width 140ms ease;
-}
-
-.browser-dock-resizer:hover::after,
-.browser-dock-resizer.is-dragging::after {
-  left: 1px;
-  width: 2px;
-  background: var(--dsw-alias-state-business-primary);
-}
-
-/* 外层右侧分屏真浏览器面板（严格对齐 DeepSeek Harness 浅/深色设计系统） */
-.browser-dock {
-  flex: 0 0 auto;
-  width: 560px;
-  min-width: 340px;
-  max-width: 72vw;
-  min-height: 0;
+  inset: 0;
+  z-index: 5;
   display: flex;
   flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--dsw-alias-bg-base);
-  border-left: 0.5px solid var(--dsw-alias-border-l3);
   overflow: hidden;
-  transition: box-shadow 180ms ease;
 }
 
-.browser-dock.is-ai-operating {
-  box-shadow: inset 2px 0 0 var(--dsw-alias-state-business-primary);
+.browser-layer.is-inactive {
+  opacity: 0;
+  pointer-events: none;
+  z-index: 0;
 }
 
-/* Antigravity 同款 AI 正在操作状态指示条 */
+/* AI 正在操作状态指示条 */
 .browser-ai-banner {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
+  gap: 10px;
+  padding: 6px 14px;
   background: var(--dsw-alias-state-business-tertiary);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-state-business-primary);
   font-size: 12px;
   font-weight: 500;
+  flex-shrink: 0;
+}
+
+.browser-ai-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -780,14 +757,15 @@ body.is-resizing-browser webview {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* 多标签栏 */
+/* 多标签栏（对齐独立表格工作台 .xte-tabbar 极简无框胶囊风格） */
 .browser-tabbar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 36px;
-  padding: 4px 8px 0;
-  background: var(--dsw-specific-sidebar-fill);
+  justify-content: space-between;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  background: var(--dsw-alias-bg-base);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   flex-shrink: 0;
 }
@@ -812,18 +790,17 @@ body.is-resizing-browser webview {
   align-items: center;
   gap: 6px;
   height: 28px;
-  min-width: 84px;
-  max-width: 176px;
-  padding: 0 6px 0 9px;
-  border-radius: 7px 7px 0 0;
+  min-width: 96px;
+  max-width: 230px;
+  padding: 0 6px 0 10px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
   flex-shrink: 0;
-  border: 0.5px solid transparent;
-  border-bottom: none;
-  transition: background 120ms ease, color 120ms ease;
+  transition: background 110ms ease, color 110ms ease;
 }
 
 .browser-tab:hover {
@@ -832,10 +809,31 @@ body.is-resizing-browser webview {
 }
 
 .browser-tab.is-active {
-  background: var(--dsw-alias-bg-base);
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
   font-weight: 500;
-  border-color: var(--dsw-alias-border-l2);
+}
+
+.browser-newtab-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.browser-newtab-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
 .browser-tab-dot {
@@ -895,9 +893,9 @@ body.is-resizing-browser webview {
 .browser-toolbar {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 38px;
-  padding: 0 8px;
+  gap: 6px;
+  height: 40px;
+  padding: 0 12px;
   background: var(--dsw-alias-bg-base);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   flex-shrink: 0;
@@ -994,13 +992,13 @@ body.is-resizing-browser webview {
   position: relative;
   z-index: 2;
   margin: auto;
-  max-width: 320px;
-  padding: 24px 20px;
+  max-width: 440px;
+  padding: 32px 24px;
   text-align: center;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
+  gap: 11px;
 }
 
 .browser-empty-icon {

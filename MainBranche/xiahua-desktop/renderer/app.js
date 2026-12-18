@@ -12,7 +12,7 @@
     headerSearchDropdown: document.getElementById('header-search-dropdown'),
     modeButtons: Array.from(document.querySelectorAll('.mode-btn')),
     btnSidebarFlowchart: document.getElementById('btn-sidebar-flowchart'),
-    btnSidebarBrowser: document.getElementById('btn-sidebar-browser'),
+    btnModeBrowser: document.getElementById('mode-browser'),
     btnDshStatus: document.getElementById('btn-dsh-status'),
     statusText: document.getElementById('status-text'),
 
@@ -26,6 +26,7 @@
     dshOverlayActions: document.getElementById('dsh-overlay-actions'),
     btnRetryDsh: document.getElementById('btn-retry-dsh'),
     tablesLayer: document.getElementById('tables-layer'),
+    browserLayer: document.getElementById('browser-layer'),
 
     // Popover & Modal & Toast
     dshPopover: document.getElementById('dsh-popover'),
@@ -177,6 +178,22 @@
     els.headerSearchDropdown?.classList.add('hidden');
   }
 
+  function updateBrowserModeIndicator({ aiOperating = false, hasUnread = false, action = '' } = {}) {
+    const browserBtn = els.btnModeBrowser;
+    if (!browserBtn) return;
+    const showOperating = Boolean(aiOperating) && currentMode !== 'browser';
+    const showUnread = !showOperating && Boolean(hasUnread) && currentMode !== 'browser';
+    browserBtn.classList.toggle('is-ai-operating', showOperating);
+    browserBtn.classList.toggle('has-unread-dot', showUnread);
+    if (showOperating) {
+      browserBtn.title = `独立浏览器工作台（虾滑正在后台操作网页${action ? `：${action}` : ''}，点击可查看或人工接管）`;
+    } else if (showUnread) {
+      browserBtn.title = '独立浏览器工作台（有新打开的网页，点击切换查看）';
+    } else {
+      browserBtn.title = '独立浏览器工作台（持久保留登录态，支持 AI 操控与提取表格）';
+    }
+  }
+
   function setMode(mode) {
     currentMode = mode;
     hideSearchDropdown();
@@ -188,7 +205,7 @@
     if (mode === 'chat') {
       els.tablesLayer.classList.add('is-inactive');
       tablesEditor?.setVisible(false);
-      els.btnSidebarBrowser?.classList.toggle('active', Boolean(browserDock?.isOpen?.()));
+      browserDock?.setVisible(false);
       try {
         els.dshWebview.focus();
       } catch {
@@ -200,7 +217,7 @@
     if (mode === 'tables') {
       els.tablesLayer.classList.remove('is-inactive');
       els.btnSidebarFlowchart?.classList.remove('active');
-      els.btnSidebarBrowser?.classList.remove('active');
+      browserDock?.setVisible(false);
       updateTablesModeUnreadDot(0);
       void ensureTablesEditorMounted()
         .then((editor) => {
@@ -211,6 +228,15 @@
         .catch((err) => {
           showToast(err instanceof Error ? err.message : '加载表格编辑器失败');
         });
+      return;
+    }
+
+    if (mode === 'browser') {
+      els.tablesLayer.classList.add('is-inactive');
+      tablesEditor?.setVisible(false);
+      els.btnSidebarFlowchart?.classList.remove('active');
+      browserDock?.setVisible(true);
+      updateBrowserModeIndicator({ aiOperating: false, hasUnread: false });
       return;
     }
   }
@@ -254,9 +280,7 @@
     document.body.toggleAttribute('data-ds-dark-theme', isDark);
     tablesEditor?.setDarkMode(isDark);
     const isFlowActive = Boolean(currentMode === 'chat' && res.flowchart?.expanded && res.flowchart?.activeKind === 'xiahua-flowchart');
-    const isBrowserActive = Boolean(currentMode === 'chat' && browserDock?.isOpen?.());
     els.btnSidebarFlowchart?.classList.toggle('active', isFlowActive);
-    els.btnSidebarBrowser?.classList.toggle('active', isBrowserActive);
     if (res.profilesState) {
       updateBranchSwitcherUI(res.profilesState);
     }
@@ -436,7 +460,6 @@
     })()`);
     if (res?.ok) {
       els.btnSidebarFlowchart?.classList.toggle('active', Boolean(res.expanded));
-      if (res.expanded) els.btnSidebarBrowser?.classList.remove('active');
     } else if (res?.reason === 'no-session') {
       showToast('请先在左侧选择或新建一个会话，再打开右侧「流程图」画布');
     } else {
@@ -444,14 +467,16 @@
     }
   }
 
-  async function toggleDshBrowser() {
-    if (currentMode !== 'chat') setMode('chat');
+  function openStandaloneBrowser(url = '') {
     if (browserDock) {
-      const opened = browserDock.toggle();
-      els.btnSidebarBrowser?.classList.toggle('active', Boolean(opened));
+      if (url) {
+        void browserDock.openUrl(url, { waitForLoad: false, switchToBrowser: true });
+      } else {
+        setMode('browser');
+      }
       return;
     }
-    showToast('外层分屏浏览器尚未就绪');
+    setMode('browser');
   }
 
   function startDshSync() {
@@ -1207,12 +1232,9 @@
       }
     } else if (event.channel === 'xiahua:open-browser-dock') {
       const payload = event.args?.[0];
-      if (browserDock) {
-        if (payload?.url) void browserDock.openUrl(payload.url, { waitForLoad: false });
-        else browserDock.open();
-      }
+      openStandaloneBrowser(payload?.url || '');
     } else if (event.channel === 'xiahua:toggle-browser-dock') {
-      void toggleDshBrowser();
+      setMode(currentMode === 'browser' ? 'chat' : 'browser');
     }
   });
 
@@ -1223,10 +1245,6 @@
 
   els.btnSidebarFlowchart?.addEventListener('click', () => {
     void toggleDshFlowchart();
-  });
-
-  els.btnSidebarBrowser?.addEventListener('click', () => {
-    void toggleDshBrowser();
   });
 
   els.headerTableSearch.addEventListener('focus', () => {
@@ -1424,14 +1442,14 @@
                 <span class="wf-badge">3</span>
                 <div>
                   <div class="guide-legend-title">中央主工作区</div>
-                  <div class="guide-legend-desc">AI 策划对话助手，或切换至独立表格工作台</div>
+                  <div class="guide-legend-desc">AI 策划对话助手，或切换至独立表格 / 独立浏览器工作台</div>
                 </div>
               </div>
               <div class="guide-legend-item" data-zone="right">
                 <span class="wf-badge">4</span>
                 <div>
                   <div class="guide-legend-title">右侧辅助面板</div>
-                  <div class="guide-legend-desc">浏览项目表格树（双击开表）、流程图与网页</div>
+                  <div class="guide-legend-desc">在对话页旁协同浏览项目表格树（双击开表）与流程图画布</div>
                 </div>
               </div>
             </div>
@@ -1462,7 +1480,7 @@
                 <span class="guide-step-num">03</span>
                 <span class="guide-step-title">调用技能与画布</span>
               </div>
-              <div class="guide-step-desc">输入 / 唤起引擎技能，右侧协同画流程图与看网页。</div>
+              <div class="guide-step-desc">输入 / 唤起引擎技能，协同画流程图或切换独立浏览器查资料。</div>
               <button type="button" class="guide-step-link" data-guide-action="panel-skills">查看技能 →</button>
             </div>
           </div>
@@ -1598,19 +1616,39 @@
       renderDshState(state);
     });
 
-    // 初始化外层右侧分屏真浏览器面板（独立 Chromium webview + 主进程 CDP 联动）
+    // 初始化独立浏览器工作台页面（与 Univer 同级独立挂载 + 主进程 CDP 联动）
     if (window.XiaHuaBrowserDock?.create) {
+      let latestBrowserUnread = false;
+      let latestBrowserOperating = false;
+      let latestBrowserAction = '';
       browserDock = window.XiaHuaBrowserDock.create({
         api,
         showToast,
-        onEnsureChatMode: () => {
-          if (currentMode !== 'chat') setMode('chat');
+        onRequestSwitchMode: (targetMode) => {
+          if (targetMode && currentMode !== targetMode) {
+            setMode(targetMode);
+          }
         },
-        onOpenChange: (opened) => {
-          els.btnSidebarBrowser?.classList.toggle('active', Boolean(currentMode === 'chat' && opened));
+        onAiActivityChange: (operating, info) => {
+          latestBrowserOperating = Boolean(operating);
+          latestBrowserAction = info?.action || '';
+          updateBrowserModeIndicator({
+            aiOperating: latestBrowserOperating,
+            hasUnread: latestBrowserUnread,
+            action: latestBrowserAction,
+          });
+        },
+        onUnreadChange: (unread) => {
+          latestBrowserUnread = Boolean(unread);
+          updateBrowserModeIndicator({
+            aiOperating: latestBrowserOperating,
+            hasUnread: latestBrowserUnread,
+            action: latestBrowserAction,
+          });
         },
       });
       window.__XIAHUA_BROWSER_DOCK__ = browserDock;
+      window.__XIAHUA_BROWSER_WORKBENCH__ = browserDock;
     }
 
     const initialState = await api.getDshState();

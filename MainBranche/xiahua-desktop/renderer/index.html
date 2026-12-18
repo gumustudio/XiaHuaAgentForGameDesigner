@@ -71,7 +71,7 @@
             </svg>
           </button>
 
-          <button id="btn-sidebar-browser" class="icon-btn" type="button" title="展开/收起右侧分屏真浏览器（支持多标签、登录态保留与 AI 同屏操控）">
+          <button id="mode-browser" class="icon-btn mode-btn" data-mode="browser" type="button" title="独立浏览器工作台（持久保留登录态，支持 AI 操控与提取表格）">
             <svg class="icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="8" cy="8" r="5.8" />
               <ellipse cx="8" cy="8" rx="2.6" ry="5.8" />
@@ -89,7 +89,7 @@
       </div>
     </header>
 
-    <!-- 主体全幅承载 DeepSeek Harness + 同级右侧分屏真浏览器 -->
+    <!-- 主体三层独立工作台页面：主对话 (DSH) · 独立表格工作台 (Univer) · 独立浏览器工作台 (Chromium) -->
     <div class="workspace-body">
       <main class="main-stage">
         <section id="dsh-layer" class="dsh-layer">
@@ -116,89 +116,85 @@
               </div>
             </div>
           </div>
-
-          <!-- 分屏拖拽调宽把手 -->
-          <div id="browser-dock-resizer" class="browser-dock-resizer hidden" title="拖拽调整浏览器分屏宽度"></div>
-
-          <!-- 外层原生多标签分屏真浏览器（独立 Chromium webview，无 X-Frame-Options 限制，保留登录态） -->
-          <aside id="browser-dock" class="browser-dock hidden" aria-label="右侧分屏浏览器">
-            <!-- Antigravity 同款 AI 操控状态条 -->
-            <div id="browser-ai-banner" class="browser-ai-banner hidden" role="status">
-              <span class="browser-ai-pulse" aria-hidden="true"></span>
-              <span id="browser-ai-status-text" class="browser-ai-status-text">虾滑正在操作网页 · 点击页面可随时人工接管</span>
-              <button id="browser-ai-takeover" class="browser-ai-takeover-btn" type="button">接管</button>
-            </div>
-
-            <!-- 多标签栏 -->
-            <div class="browser-tabbar">
-              <div id="browser-tabs" class="browser-tabs" role="tablist"></div>
-              <button id="browser-tab-new" class="browser-icon-btn" type="button" title="新建标签页">
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round">
-                  <path d="M8 3.2v9.6M3.2 8h9.6" />
-                </svg>
-              </button>
-              <button id="browser-dock-close" class="browser-icon-btn" type="button" title="收起浏览器">
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round">
-                  <path d="M4.2 4.2l7.6 7.6M11.8 4.2l-7.6 7.6" />
-                </svg>
-              </button>
-            </div>
-
-            <!-- 地址与导航工具栏 -->
-            <div class="browser-toolbar">
-              <button id="browser-btn-back" class="browser-icon-btn" type="button" title="后退" disabled>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9.8 3.6 5.4 8l4.4 4.4" />
-                </svg>
-              </button>
-              <button id="browser-btn-forward" class="browser-icon-btn" type="button" title="前进" disabled>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M6.2 3.6 10.6 8l-4.4 4.4" />
-                </svg>
-              </button>
-              <button id="browser-btn-reload" class="browser-icon-btn" type="button" title="刷新页面" disabled>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M13 8a5 5 0 1 1-1.35-3.42" />
-                  <path d="M13 3.2v2.4h-2.4" />
-                </svg>
-              </button>
-              <form id="browser-url-form" class="browser-url-form">
-                <input id="browser-url-input" class="browser-url-input" type="text" placeholder="输入网址或关键词，支持 AI 同屏浏览与提取表格..." autocomplete="off" spellcheck="false" />
-              </form>
-              <button id="browser-btn-external" class="browser-icon-btn" type="button" title="在系统默认浏览器中打开" disabled>
-                <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M9.4 2.8h3.8v3.8M13.2 2.8 7.6 8.4" />
-                  <path d="M12.4 9.2v3a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V4.6a1 1 0 0 1 1-1h3" />
-                </svg>
-              </button>
-            </div>
-
-            <!-- 真浏览器视口容器 -->
-            <div id="browser-viewport" class="browser-viewport">
-              <div id="browser-empty-state" class="browser-empty-state">
-                <div class="browser-empty-icon">
-                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="9" />
-                    <ellipse cx="12" cy="12" rx="4" ry="9" />
-                    <path d="M3.5 9h17M3.5 15h17" />
-                  </svg>
-                </div>
-                <div class="browser-empty-title">虾滑同屏浏览器</div>
-                <div class="browser-empty-desc">
-                  原生 Chromium 内核，自动保留登录态 Cookie；支持在左侧直接让 AI 打开网页、点击搜索、看图分析与提取表格。
-                </div>
-                <div class="browser-quick-links">
-                  <button type="button" class="browser-quick-pill" data-browser-quick-url="https://cn.bing.com">必应搜索</button>
-                  <button type="button" class="browser-quick-pill" data-browser-quick-url="https://zh.wikipedia.org">维基百科</button>
-                  <button type="button" class="browser-quick-pill" data-browser-quick-url="https://github.com">GitHub</button>
-                </div>
-              </div>
-            </div>
-          </aside>
         </section>
 
         <!-- 独立表格编辑器页面（Univer 官方开源 Preset，与 DSH 完全独立；切回对话时保持挂载不丢状态） -->
         <section id="tables-layer" class="tables-layer is-inactive" aria-label="独立表格工作台"></section>
+
+        <!-- 独立浏览器工作台页面（原生多标签 Chromium webview，与 Univer 同级独立挂载；切回对话时保持页面与登录态不丢失） -->
+        <section id="browser-layer" class="browser-layer is-inactive" aria-label="独立浏览器工作台">
+          <!-- AI 正在操作状态指示条 -->
+          <div id="browser-ai-banner" class="browser-ai-banner hidden" role="status">
+            <span class="browser-ai-pulse" aria-hidden="true"></span>
+            <span id="browser-ai-status-text" class="browser-ai-status-text">虾滑正在操作网页 · 点击页面可随时人工接管</span>
+            <div class="browser-ai-actions">
+              <button id="browser-ai-takeover" class="browser-ai-takeover-btn" type="button">人工接管</button>
+              <button id="browser-ai-back-chat" class="browser-ai-takeover-btn" type="button">返回对话</button>
+            </div>
+          </div>
+
+          <!-- 多标签栏（对齐 Univer 独立工作台极简标签栏风格） -->
+          <div class="browser-tabbar">
+            <div id="browser-tabs" class="browser-tabs" role="tablist"></div>
+            <button id="browser-tab-new" class="browser-newtab-btn" type="button" title="新建标签页">
+              <svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round">
+                <path d="M8 3.2v9.6M3.2 8h9.6" />
+              </svg>
+              <span>新建标签</span>
+            </button>
+          </div>
+
+          <!-- 地址与导航工具栏 -->
+          <div class="browser-toolbar">
+            <button id="browser-btn-back" class="browser-icon-btn" type="button" title="后退" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.8 3.6 5.4 8l4.4 4.4" />
+              </svg>
+            </button>
+            <button id="browser-btn-forward" class="browser-icon-btn" type="button" title="前进" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M6.2 3.6 10.6 8l-4.4 4.4" />
+              </svg>
+            </button>
+            <button id="browser-btn-reload" class="browser-icon-btn" type="button" title="刷新页面" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M13 8a5 5 0 1 1-1.35-3.42" />
+                <path d="M13 3.2v2.4h-2.4" />
+              </svg>
+            </button>
+            <form id="browser-url-form" class="browser-url-form">
+              <input id="browser-url-input" class="browser-url-input" type="text" placeholder="输入网址或搜索词，支持保留登录态与 AI 自动浏览/提取网页表格..." autocomplete="off" spellcheck="false" />
+            </form>
+            <button id="browser-btn-external" class="browser-icon-btn" type="button" title="在系统默认浏览器中打开" disabled>
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M9.4 2.8h3.8v3.8M13.2 2.8 7.6 8.4" />
+                <path d="M12.4 9.2v3a1 1 0 0 1-1 1H3.8a1 1 0 0 1-1-1V4.6a1 1 0 0 1 1-1h3" />
+              </svg>
+            </button>
+          </div>
+
+          <!-- 全幅真浏览器视口容器 -->
+          <div id="browser-viewport" class="browser-viewport">
+            <div id="browser-empty-state" class="browser-empty-state">
+              <div class="browser-empty-icon">
+                <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <ellipse cx="12" cy="12" rx="4" ry="9" />
+                  <path d="M3.5 9h17M3.5 15h17" />
+                </svg>
+              </div>
+              <div class="browser-empty-title">策划浏览器工作台</div>
+              <div class="browser-empty-desc">
+                独立原生 Chromium 工作台，跨重启保留内部 Wiki / 飞书等登录态 Cookie；切换回对话或表格页面不销毁任何标签页，亦可在对话中让 AI 自动浏览、截图分析与一键提纯网页表格。
+              </div>
+              <div class="browser-quick-links">
+                <button type="button" class="browser-quick-pill" data-browser-quick-url="https://cn.bing.com">必应搜索</button>
+                <button type="button" class="browser-quick-pill" data-browser-quick-url="https://zh.wikipedia.org">维基百科</button>
+                <button type="button" class="browser-quick-pill" data-browser-quick-url="https://github.com">GitHub</button>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
     </div>
   </div>

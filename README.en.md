@@ -59,7 +59,7 @@ In real game production, designers are stuck between two mismatched paradigms:
 | **4. Change Review, Proposals & Rollback** | Hard to inspect exact cell diffs after saving; manual backup hunting | Wall-of-text logs; whole-file revert wipes subsequent human edits on other rows | **Visual Field-Level Diff Cards + Surgical Undo**: supports both pre-edit balance proposals and post-edit diffs (`Row(ID) \| Column \| Old → New`); surgical undo restores AI-touched cells while keeping later human saves intact |
 | **5. Shared Mega-Sheets & Multi-Branch Isolation** | Constant manual filtering; easy to edit the wrong branch folder | No concept of row owners or game branches | **Zero-Mutation "Only Mine" View Filter** (filters by designer owner column without altering cells) + **1-Click Topbar Branch Switcher** (syncs workspace, tables tree & mounted docs together) |
 | **6. Hundreds of Design Docs & Cross-Day Memory** | Digging through long docs manually; high onboarding friction | Stuffing all docs into prompts wastes tokens & degrades accuracy; forgets project rules every new chat | **3-Tier Progressive Disclosure KB** (only ≤3.5KB `INDEX.md` stays resident; drills down via H1–H4 outlines with zero repo cache pollution) + **AutoDream Nightly Memory Consolidation** |
-| **7. Web Wiki Research & Live Engine Verification** | Constant alt-tabbing & copy-pasting across browser, Excel & engine | Headless scrapers fail on authenticated wikis/CAPTCHAs and cannot talk to game engines | **Split-Screen Persistent Real Browser** (native Electron CDP visual control, persistent login cookies, 1-click HTML table extraction & instant human takeover) + **4 Game Engines `on-demand` MCP** |
+| **7. Web Wiki Research & Live Engine Verification** | Constant alt-tabbing & copy-pasting across browser, Excel & engine | Headless scrapers fail on authenticated wikis/CAPTCHAs and cannot talk to game engines | **Standalone Persistent Real Browser Workbench** (full-page peer to Univer, native Electron CDP control, persistent login cookies, 1-click HTML table extraction & instant human takeover) + **4 Game Engines `on-demand` MCP** |
 
 ---
 
@@ -98,15 +98,15 @@ Dumping hundreds of system specs into prompts burns tokens and causes cross-syst
   </tr>
 </table>
 
-### 3. Split-Screen Persistent Real Browser + Native CDP Visual Copilot
+### 3. Standalone Persistent Real Browser Workbench + Native CDP Copilot
 
 Researching competitor wikis, authenticated internal docs (Feishu / Confluence / Notion), or web balance tables shouldn't fail on `X-Frame-Options` iframes or invisible headless scrapers:
 
-- **Side-by-Side Real Chromium `<webview>`**: Multi-tab split-screen browser with an isolated persistent cookie partition (`persist:xiahua-browser`) that retains login sessions across restarts.
-- **Visual Cursor Feedback & Seamless Human Handoff**: Driven by native Electron CDP trusted input events with virtual cursor trails, target highlights, and click ripples; supports annotated Set-of-Marks multimodal screenshots and **1-click HTML `<table>` → clean Markdown/JSON extraction**, pausing automatically on login/CAPTCHA gates so you can take over right in the panel.
+- **Full-Window Standalone Chromium Workbench**: Just like Univer, the browser runs as an independent topbar mode page—preserving open tabs, scroll state, and persistent login cookies (`persist:xiahua-browser`) across switches without squeezing your chat workspace.
+- **Non-Intrusive Background Control & Seamless Human Handoff**: AI navigates, clicks, captures Set-of-Marks multimodal screenshots, and **extracts HTML `<table>` data into clean Markdown/JSON** via native Electron CDP while lighting up a topbar status dot—pausing automatically on login/CAPTCHA gates so you can switch over and take control instantly.
 
 <div align="center">
-  <img src="docs/images/browser-copilot.png" alt="Split-Screen Persistent Real Browser with AI Table Extraction and Human Takeover" width="94%" />
+  <img src="docs/images/browser-copilot.png" alt="Standalone Persistent Real Browser Workbench with AI CDP Control" width="94%" />
 </div>
 
 ### 4. Side-by-Side AI State-Machine & Gameplay Flowchart Canvas
@@ -160,7 +160,7 @@ Built strictly as declarative plugins on top of **DeepSeek Harness (`dsh` v0.3 /
 flowchart LR
   Shell["Electron Workbench Shell<br/>Branch Switcher · Tray · Native CDP Controller"] --> DSH["DeepSeek Harness Microkernel (v0.3)<br/>Sessions · Game Designer Mode · Schedule · Office"]
   Shell --> Univer["Standalone Univer Workbench (v1.6)<br/>Only Mine · 3-Way Cell Merge · Dirty Lock"]
-  Shell --> Browser["Split-Screen Real Browser<br/>Persistent Login · Visual Copilot · Human Takeover"]
+  Shell --> Browser["Standalone Real Browser<br/>Persistent Login · Native CDP · Human Takeover"]
   DSH --> P1["Spreadsheet Suite<br/>Cross-Table Index · Lossless OOXML · Surgical Diff"]
   DSH --> P2["Knowledge & Memory<br/>3-Tier Virtual KB · Progressive Disclosure · AutoDream"]
   DSH --> P3["Engines & Branches<br/>UE · Unity · Godot · Cocos On-Demand MCP"]

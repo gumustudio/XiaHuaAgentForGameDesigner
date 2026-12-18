@@ -10,7 +10,7 @@
 'use strict';
 
 const crypto = require('crypto');
-const { session, webContents } = require('electron');
+const { nativeImage, session, webContents } = require('electron');
 const {
   buildOverlayBootstrapCode,
   buildSnapshotScript,
@@ -399,8 +399,15 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
   }
 
   async function resolveActiveGuest({ openDockIfNeeded = true, tabId = '' } = {}) {
-    if (openDockIfNeeded && !dockState.open) {
-      await invokeRendererCommand('openDock', {});
+    if (openDockIfNeeded && (!Array.isArray(dockState.tabs) || dockState.tabs.length === 0)) {
+      const snap = await invokeRendererCommand('openDock', {});
+      if (snap && Array.isArray(snap.tabs)) {
+        dockState = {
+          open: Boolean(snap.open),
+          activeTabId: snap.activeTabId || '',
+          tabs: snap.tabs,
+        };
+      }
     }
     let state = dockState;
     let targetTab = tabId
@@ -422,7 +429,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
     }
 
     if (!targetTab) {
-      throw new Error('右侧内置浏览器当前还没有打开任何网页，请先调用 xiahua_browser_navigate 打开目标 URL。');
+      throw new Error('独立浏览器工作台当前还没有打开任何网页，请先调用 xiahua_browser_navigate 打开目标 URL。');
     }
     if (!targetTab.webContentsId) {
       throw new Error('当前标签页尚未加载网页内容，请先调用 xiahua_browser_navigate 打开具体网址。');
@@ -455,14 +462,14 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
       return {
         required: true,
         type: 'CAPTCHA_OR_VERIFICATION',
-        message: '检测到页面存在人机验证 / CAPTCHA / 滑块挑战。严禁自动点击、破解或绕过，请立即暂停并提醒用户在右侧已打开的浏览器面板中手动完成验证后再继续。',
+        message: '检测到页面存在人机验证 / CAPTCHA / 滑块挑战。严禁自动点击、破解或绕过，请立即暂停并提醒用户点击顶栏第 4 个「🌐 浏览器」按钮切换到独立浏览器页面手动完成验证后再继续。',
       };
     }
     if (pageNotices.loginWallDetected) {
       return {
         required: true,
         type: 'LOGIN_REQUIRED',
-        message: '检测到当前页面需要账号登录。请提示用户在右侧内置浏览器中手动登录（登录态 Cookie 会自动持久化保留），完成后再继续操作。',
+        message: '检测到当前页面需要账号登录。请提示用户点击顶栏第 4 个「🌐 浏览器」按钮切换到独立浏览器页面手动登录（登录态 Cookie 会自动持久化保留），完成后再继续操作。',
       };
     }
     return null;
@@ -489,7 +496,11 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
       }
       if (action === 'new_tab') {
         const url = params.url ? validateHttpUrl(params.url) : '';
-        const res = await invokeRendererCommand('newTab', { url, activate: params.activate !== false }, 22000);
+        const res = await invokeRendererCommand('newTab', {
+          url,
+          activate: params.activate !== false,
+          switchToBrowser: Boolean(params.switchToBrowser),
+        }, 22000);
         if (url && res?.activeTab?.webContentsId) {
           const guest = webContents.fromId(Number(res.activeTab.webContentsId));
           if (guest && !guest.isDestroyed()) {
@@ -500,7 +511,10 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
         return { ok: true, action, ...res };
       }
       if (action === 'switch_tab') {
-        const res = await invokeRendererCommand('switchTab', { tabId: String(params.tabId || '') });
+        const res = await invokeRendererCommand('switchTab', {
+          tabId: String(params.tabId || ''),
+          switchToBrowser: Boolean(params.switchToBrowser),
+        });
         return { ok: true, action, ...res };
       }
       if (action === 'close_tab') {
@@ -519,12 +533,13 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
         return { ok: true, action, ...res };
       }
 
-      // 默认：goto 打开目标 URL（自动滑出右侧分屏浏览器）
+      // 默认：goto 在独立浏览器工作台打开目标 URL（默认后台无干扰加载并点亮顶栏浏览器图标；若 switchToBrowser=true 则直接切到浏览器页面）
       const url = validateHttpUrl(params.url);
       const res = await invokeRendererCommand('navigate', {
         url,
         tabId: params.tabId || '',
         newTab: Boolean(params.newTab),
+        switchToBrowser: Boolean(params.switchToBrowser),
       }, 24000);
 
       let pageNotices = null;
@@ -949,23 +964,39 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
           );
         }
 
-        // 等待两帧确保 Chromium 合成器完成浮层隐藏或 SoM 编号绘制
-        await evalInIsolatedWorld(
-          guest,
-          'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))',
-        ).catch(() => {});
+        // 等待两帧（带 120ms 超时保护，防止浏览器页面处于后台层时 rAF 节流卡住）
+        await Promise.race([
+          evalInIsolatedWorld(
+            guest,
+            'new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))',
+          ).catch(() => {}),
+          sleep(120),
+        ]);
         await sleep(60);
 
-        let image = await guest.capturePage();
-        const origSize = image.getSize();
-        const maxWidth = Math.max(480, Math.min(1920, Number(params.maxWidth) || 1280));
-        if (origSize.width > maxWidth) {
-          image = image.resize({ width: maxWidth, quality: 'good' });
-        }
-        const finalSize = image.getSize();
         const usePng = String(params.format || 'jpeg').toLowerCase() === 'png';
         const quality = Math.max(50, Math.min(95, Number(params.quality) || 82));
-        const buf = usePng ? image.toPNG() : image.toJPEG(quality);
+        let image = await guest.capturePage().catch(() => null);
+        let origSize = image ? image.getSize() : { width: 0, height: 0 };
+
+        // 若浏览器工作台处于后台层时 capturePage 返回空帧，自动回退到 CDP Page.captureScreenshot
+        if (!image || origSize.width === 0 || origSize.height === 0) {
+          const cdpShot = await guest.debugger.sendCommand('Page.captureScreenshot', {
+            format: usePng ? 'png' : 'jpeg',
+            ...(usePng ? {} : { quality }),
+          });
+          if (cdpShot?.data) {
+            image = nativeImage.createFromBuffer(Buffer.from(cdpShot.data, 'base64'));
+            origSize = image.getSize();
+          }
+        }
+
+        const maxWidth = Math.max(480, Math.min(1920, Number(params.maxWidth) || 1280));
+        if (image && origSize.width > maxWidth) {
+          image = image.resize({ width: maxWidth, quality: 'good' });
+        }
+        const finalSize = image ? image.getSize() : { width: 0, height: 0 };
+        const buf = image ? (usePng ? image.toPNG() : image.toJPEG(quality)) : Buffer.alloc(0);
         const base64 = buf.toString('base64');
         const mimeType = usePng ? 'image/png' : 'image/jpeg';
 

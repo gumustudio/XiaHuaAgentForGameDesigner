@@ -39,7 +39,7 @@ const createMcpToolDefinition: ((ctx: any, opts: any) => any) | null =
   typeof mcpClientMod?.createMcpToolDefinition === 'function' ? mcpClientMod.createMcpToolDefinition : null
 
 const SAFETY_REMINDER =
-  '安全接力准则：若检测到页面处于登录鉴权页或出现任何 CAPTCHA / 滑块 / 人机验证（如 reCAPTCHA、hCaptcha、Cloudflare Turnstile 等），严禁尝试自动点击、破解或绕过验证，必须立即暂停并友好提示用户在右侧已打开的浏览器面板中手动完成后再继续。'
+  '安全接力准则：若检测到页面处于登录鉴权页或出现任何 CAPTCHA / 滑块 / 人机验证（如 reCAPTCHA、hCaptcha、Cloudflare Turnstile 等），严禁尝试自动点击、破解或绕过验证，必须立即暂停并友好提示用户点击顶栏第 4 个「🌐 浏览器」按钮切换到独立浏览器工作台页面手动完成后再继续。'
 
 function formatTabsList(tabs: any[] = [], activeTabId = ''): string {
   if (!Array.isArray(tabs) || tabs.length === 0) return '（当前无打开标签页）'
@@ -126,7 +126,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_browser_navigate',
     description:
-      `操控右侧同屏真浏览器打开指定网页（自动滑出分屏面板，保留用户登录态 Cookie，不受 X-Frame-Options 限制），或执行前进、后退、刷新及多标签页管理（tabs/new_tab/switch_tab/close_tab）。打开网页后建议调用 xiahua_browser_snapshot 查看可交互元素编号。${SAFETY_REMINDER}`,
+      `操控虾滑独立浏览器工作台（顶栏第 4 个按钮 🌐，与 Univer 表格工作台同级独立页面，持久保留用户登录态 Cookie，不受 X-Frame-Options 限制）打开指定网页，或执行前进、后退、刷新及多标签页管理（tabs/new_tab/switch_tab/close_tab）。默认在后台浏览器工作台中无干扰打开（不打断当前聊天视图并点亮顶栏浏览器图标）；仅当用户明确要求“在浏览器打开给我看”时可设 switchToBrowser=true 直接切到浏览器页面。打开网页后建议调用 xiahua_browser_snapshot 查看可交互元素编号。${SAFETY_REMINDER}`,
     parameters: {
       type: 'object',
       properties: {
@@ -147,6 +147,10 @@ export function apply(ctx: any): void {
           type: 'boolean',
           description: 'action 为 goto 时是否强制在新标签页打开（默认 false，在当前标签页打开）。',
         },
+        switchToBrowser: {
+          type: 'boolean',
+          description: '是否自动把主界面切换到独立浏览器工作台页面（默认 false，保持在对话页以免打断用户阅读；当用户明确希望直接看网页或需要手动登录时可设为 true）。',
+        },
       },
       additionalProperties: false,
     },
@@ -156,12 +160,13 @@ export function apply(ctx: any): void {
         { type: 'text', text: typeof value === 'string' ? value : JSON.stringify(value) },
       ],
     },
-    async execute(args: { action?: string; url?: string; tabId?: string; newTab?: boolean }) {
+    async execute(args: { action?: string; url?: string; tabId?: string; newTab?: boolean; switchToBrowser?: boolean }) {
       const action = String(args?.action || (args?.url ? 'goto' : 'tabs')).toLowerCase()
       const payload: Record<string, unknown> = {
         action,
         tabId: args?.tabId || '',
         newTab: Boolean(args?.newTab),
+        switchToBrowser: Boolean(args?.switchToBrowser),
       }
       if (args?.url) {
         payload.url = validateHttpUrl(args.url)
@@ -188,7 +193,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_browser_snapshot',
     description:
-      `读取右侧同屏浏览器当前页面的语义快照：返回标题、URL、滚动进度、核心正文摘要、所有可见可交互元素的短编号列表 [e1..eN]（供 xiahua_browser_act 精准操作），以及控制台/网络报错和登录/人机验证提示。${SAFETY_REMINDER}`,
+      `读取独立浏览器工作台当前页面的语义快照：返回标题、URL、滚动进度、核心正文摘要、所有可见可交互元素的短编号列表 [e1..eN]（供 xiahua_browser_act 精准操作），以及控制台/网络报错和登录/人机验证提示。${SAFETY_REMINDER}`,
     parameters: {
       type: 'object',
       properties: {
@@ -232,7 +237,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_browser_act',
     description:
-      `对右侧同屏浏览器执行 CDP 硬件级可信交互操作（click / type / press_key / select / hover / scroll / wait），自动将目标滚入视口、播放虚拟光标与高亮点击反馈、等待页面稳定并返回最新 URL、标题与增量快照。优先使用 xiahua_browser_snapshot 返回的 ref（如 "e5"）定位元素。${SAFETY_REMINDER}`,
+      `对独立浏览器工作台执行 CDP 硬件级可信交互操作（click / type / press_key / select / hover / scroll / wait），自动将目标滚入视口、播放虚拟光标与高亮点击反馈、等待页面稳定并返回最新 URL、标题与增量快照。优先使用 xiahua_browser_snapshot 返回的 ref（如 "e5"）定位元素。${SAFETY_REMINDER}`,
     parameters: {
       type: 'object',
       properties: {
@@ -356,7 +361,7 @@ export function apply(ctx: any): void {
   }
 
   const screenshotDescription =
-    '截取右侧同屏浏览器当前可视网页画面并作为多模态图片直接返回给模型进行视觉分析（截图时自动隐藏操作光标避免污染画面；支持 annotate=true 绘制 [e1..eN] 元素编号角标）。适合查看页面视觉布局、游戏数值图表、UI 截图与弹窗状态。'
+    '截取独立浏览器工作台当前网页画面并作为多模态图片直接返回给模型进行视觉分析（截图时自动隐藏操作光标避免污染画面；支持 annotate=true 绘制 [e1..eN] 元素编号角标）。适合查看页面视觉布局、游戏数值图表、UI 截图与弹窗状态。'
 
   if (createMcpToolDefinition) {
     const screenshotDef = createMcpToolDefinition(ctx, {
@@ -421,7 +426,7 @@ export function apply(ctx: any): void {
   ctx.tools.register({
     name: 'xiahua_browser_extract',
     description:
-      '将右侧同屏浏览器当前长网页正文或网页内 `<table>` 数据表一键提纯为干净 Markdown 与结构化 JSON，方便策划从 Wiki、竞品资料库、社区攻略或飞书文档中快速提取数值表格与长文。',
+      '将独立浏览器工作台当前长网页正文或网页内 `<table>` 数据表一键提纯为干净 Markdown 与结构化 JSON，方便策划从 Wiki、竞品资料库、社区攻略或飞书文档中快速提取数值表格与长文。',
     parameters: {
       type: 'object',
       properties: {

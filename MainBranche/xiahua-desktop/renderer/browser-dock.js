@@ -1,22 +1,16 @@
-/* global window, document, localStorage */
+/* global window, document */
 /**
- * 虾滑 V2 外层同屏真浏览器分屏面板（多标签 + 持久登录态 + 拖拽调宽 + Antigravity 操控反馈层）。
+ * 虾滑 V2 独立浏览器工作台页面（与 Univer 独立表格工作台同级挂载）。
  *
- * 与 `#dsh-webview` 同级并排，使用独立原生 Electron `<webview partition="persist:xiahua-browser">`，
- * 彻底绕开嵌套 iframe 的 X-Frame-Options / 跨域读取限制，并与主进程原生 CDP 内核实时联动。
+ * 核心特性：
+ * 1. 作为顶栏第 4 个主模式页面（`#browser-layer`，`data-mode="browser"`）独立全幅呈现，不再挤压对话页宽度；
+ * 2. 切换回「对话」或「表格」页面时保持 DOM 与独立持久化分区 `<webview partition="persist:xiahua-browser">` 挂载，
+ *    标签页、滚动位置、输入状态与账号登录态 Cookie 零丢失；
+ * 3. 与主进程原生 CDP 操控内核实时联动：AI 在对话中后台浏览/点击/截屏/提纯网页表格时保持 100% 真实视口尺寸，
+ *    并在顶栏浏览器图标显示实时脉冲/未读蓝点，支持一键切入查看或人工接管登录/验证。
  */
 (() => {
-  const STORAGE_WIDTH_KEY = 'xiahua:browser-dock:width:v1';
-  const DEFAULT_WIDTH = 560;
-  const MIN_WIDTH = 340;
   const PARTITION = 'persist:xiahua-browser';
-
-  function clampWidth(raw) {
-    const maxW = Math.max(MIN_WIDTH + 80, Math.floor(window.innerWidth * 0.72));
-    const n = Number(raw);
-    if (!Number.isFinite(n)) return Math.min(DEFAULT_WIDTH, maxW);
-    return Math.max(MIN_WIDTH, Math.min(maxW, Math.round(n)));
-  }
 
   function normalizeUserUrl(raw) {
     const text = String(raw || '').trim();
@@ -44,15 +38,20 @@
     return '新标签页';
   }
 
-  function createBrowserDock({ api, onOpenChange, onEnsureChatMode, showToast }) {
-    const dockEl = document.getElementById('browser-dock');
-    const resizerEl = document.getElementById('browser-dock-resizer');
+  function createBrowserWorkbench({
+    api,
+    onRequestSwitchMode,
+    onAiActivityChange,
+    onUnreadChange,
+    showToast,
+  }) {
+    const layerEl = document.getElementById('browser-layer');
     const aiBannerEl = document.getElementById('browser-ai-banner');
     const aiStatusTextEl = document.getElementById('browser-ai-status-text');
     const aiTakeoverBtn = document.getElementById('browser-ai-takeover');
+    const aiBackChatBtn = document.getElementById('browser-ai-back-chat');
     const tabsEl = document.getElementById('browser-tabs');
     const newTabBtn = document.getElementById('browser-tab-new');
-    const closeDockBtn = document.getElementById('browser-dock-close');
     const backBtn = document.getElementById('browser-btn-back');
     const forwardBtn = document.getElementById('browser-btn-forward');
     const reloadBtn = document.getElementById('browser-btn-reload');
@@ -62,8 +61,8 @@
     const viewportEl = document.getElementById('browser-viewport');
     const emptyStateEl = document.getElementById('browser-empty-state');
 
-    let isOpen = false;
-    let width = clampWidth(localStorage.getItem(STORAGE_WIDTH_KEY) || DEFAULT_WIDTH);
+    let isVisible = false;
+    let hasUnread = false;
     let tabSeq = 1;
     let activeTabId = '';
     /** @type {Array<{ id: string, title: string, url: string, loading: boolean, canGoBack: boolean, canGoForward: boolean, webContentsId: number, webview: HTMLElement | null }>} */
@@ -75,10 +74,15 @@
     }
 
     function buildSyncSnapshot() {
+      const rect = layerEl?.getBoundingClientRect?.();
       return {
-        open: isOpen,
-        width,
+        open: isVisible,
+        mode: 'standalone-page',
+        width: rect ? Math.round(rect.width) : window.innerWidth,
+        height: rect ? Math.round(rect.height) : window.innerHeight,
         activeTabId,
+        aiOperating,
+        hasUnread,
         tabs: tabs.map((t) => ({
           id: t.id,
           title: t.title || '',
@@ -99,11 +103,28 @@
       }
     }
 
-    function applyDockWidth(nextWidth) {
-      width = clampWidth(nextWidth);
-      if (dockEl) {
-        dockEl.style.width = `${width}px`;
+    function setUnread(nextUnread) {
+      const flag = Boolean(nextUnread) && !isVisible;
+      if (hasUnread === flag) return;
+      hasUnread = flag;
+      onUnreadChange?.(hasUnread);
+    }
+
+    function ensureInitialTab() {
+      if (tabs.length === 0) {
+        createTab('', true);
       }
+    }
+
+    function setVisible(nextVisible) {
+      const flag = Boolean(nextVisible);
+      isVisible = flag;
+      layerEl?.classList.toggle('is-inactive', !isVisible);
+      if (isVisible) {
+        ensureInitialTab();
+        setUnread(false);
+      }
+      syncToMain();
     }
 
     function updateToolbarUI() {
@@ -282,7 +303,6 @@
         }
       });
 
-      // 用户直接点击页面时自动触发人工接管提示清除
       wv.addEventListener('pointerdown', () => {
         if (aiOperating) {
           api?.browser?.humanTakeover?.();
@@ -354,39 +374,24 @@
       });
     }
 
-    function openDock() {
-      if (typeof onEnsureChatMode === 'function') {
-        onEnsureChatMode();
-      }
-      if (!isOpen) {
-        isOpen = true;
-        applyDockWidth(width);
-        dockEl?.classList.remove('hidden');
-        resizerEl?.classList.remove('hidden');
-        if (tabs.length === 0) {
-          createTab('', true);
-        }
-        onOpenChange?.(true);
-        syncToMain();
+    function openPage() {
+      ensureInitialTab();
+      onRequestSwitchMode?.('browser');
+    }
+
+    function closePage() {
+      if (isVisible) {
+        onRequestSwitchMode?.('chat');
       }
     }
 
-    function closeDock() {
-      if (!isOpen) return;
-      isOpen = false;
-      dockEl?.classList.add('hidden');
-      resizerEl?.classList.add('hidden');
-      onOpenChange?.(false);
-      syncToMain();
-    }
-
-    function toggleDock() {
-      if (isOpen) {
-        closeDock();
-      } else {
-        openDock();
+    function togglePage() {
+      if (isVisible) {
+        onRequestSwitchMode?.('chat');
+        return false;
       }
-      return isOpen;
+      openPage();
+      return true;
     }
 
     function createTab(initialUrl = '', activate = true) {
@@ -447,7 +452,13 @@
     async function navigateTab(rawUrl, opts = {}) {
       const url = normalizeUserUrl(rawUrl);
       if (!url) return { ok: false, error: '无效网址' };
-      openDock();
+      ensureInitialTab();
+
+      if (opts.switchToBrowser) {
+        onRequestSwitchMode?.('browser');
+      } else if (!isVisible) {
+        setUnread(true);
+      }
 
       let tab = null;
       if (opts.newTab) {
@@ -499,54 +510,22 @@
       if (aiBannerEl) {
         aiBannerEl.classList.toggle('hidden', !aiOperating);
       }
-      dockEl?.classList.toggle('is-ai-operating', aiOperating);
+      layerEl?.classList.toggle('is-ai-operating', aiOperating);
       if (aiStatusTextEl) {
         const actionPart = info?.action ? ` · ${info.action}` : '';
-        aiStatusTextEl.textContent = `虾滑正在操作网页${actionPart} · 点击页面可随时人工接管`;
+        aiStatusTextEl.textContent = `虾滑正在操作网页${actionPart} · 点击页面或右侧按钮可随时人工接管`;
       }
+      onAiActivityChange?.(aiOperating, info);
       if (info?.takeover) {
         showToast?.('已切换为人工接管模式');
       }
+      syncToMain();
     }
 
-    // 拖拽调整分屏宽度
-    if (resizerEl) {
-      resizerEl.addEventListener('pointerdown', (startEv) => {
-        startEv.preventDefault();
-        const startX = startEv.clientX;
-        const startWidth = width;
-        document.body.classList.add('is-resizing-browser');
-        resizerEl.classList.add('is-dragging');
-
-        const onMove = (moveEv) => {
-          const delta = startX - moveEv.clientX;
-          applyDockWidth(startWidth + delta);
-        };
-        const onUp = () => {
-          document.body.classList.remove('is-resizing-browser');
-          resizerEl.classList.remove('is-dragging');
-          window.removeEventListener('pointermove', onMove);
-          window.removeEventListener('pointerup', onUp);
-          try { localStorage.setItem(STORAGE_WIDTH_KEY, String(width)); } catch {}
-          syncToMain();
-        };
-        window.addEventListener('pointermove', onMove);
-        window.addEventListener('pointerup', onUp);
-      });
-    }
-
-    window.addEventListener('resize', () => {
-      if (isOpen) applyDockWidth(width);
-    });
-
-    // 顶栏控件事件
+    // 顶栏与工具栏交互
     newTabBtn?.addEventListener('click', () => {
       createTab('', true);
       urlInput?.focus();
-    });
-
-    closeDockBtn?.addEventListener('click', () => {
-      closeDock();
     });
 
     backBtn?.addEventListener('click', () => {
@@ -591,6 +570,10 @@
       api?.browser?.humanTakeover?.();
     });
 
+    aiBackChatBtn?.addEventListener('click', () => {
+      onRequestSwitchMode?.('chat');
+    });
+
     emptyStateEl?.addEventListener('click', (e) => {
       const quickBtn = e.target.closest('[data-browser-quick-url]');
       if (!quickBtn) return;
@@ -612,12 +595,15 @@
 
       try {
         if (method === 'openDock') {
-          openDock();
+          ensureInitialTab();
+          if (params.switchToBrowser) {
+            onRequestSwitchMode?.('browser');
+          }
           reply(true, buildSyncSnapshot());
           return;
         }
         if (method === 'closeDock') {
-          closeDock();
+          closePage();
           reply(true, buildSyncSnapshot());
           return;
         }
@@ -629,6 +615,7 @@
           const res = await navigateTab(params.url, {
             tabId: params.tabId || '',
             newTab: Boolean(params.newTab),
+            switchToBrowser: Boolean(params.switchToBrowser),
             waitForLoad: true,
             timeoutMs: 16000,
           });
@@ -636,7 +623,12 @@
           return;
         }
         if (method === 'newTab') {
-          openDock();
+          ensureInitialTab();
+          if (params.switchToBrowser) {
+            onRequestSwitchMode?.('browser');
+          } else if (params.url && !isVisible) {
+            setUnread(true);
+          }
           const tab = createTab(params.url || '', params.activate !== false);
           if (params.url) {
             await waitForTabLoad(tab, 15000);
@@ -648,7 +640,10 @@
           return;
         }
         if (method === 'switchTab') {
-          openDock();
+          ensureInitialTab();
+          if (params.switchToBrowser) {
+            onRequestSwitchMode?.('browser');
+          }
           const ok = switchTab(params.tabId);
           if (!ok) {
             reply(false, `未找到标签页：${params.tabId}`);
@@ -676,7 +671,7 @@
           return;
         }
         if (method === 'back' || method === 'forward' || method === 'reload') {
-          openDock();
+          ensureInitialTab();
           const tab = params.tabId ? tabs.find((t) => t.id === params.tabId) : getActiveTab();
           if (!tab?.webview) {
             reply(false, '当前没有已打开网页的标签页');
@@ -710,10 +705,10 @@
       }
     });
 
-    // 拦截新窗口自动新建标签页打开
+    // 拦截网页内新窗口自动新建标签页打开
     api?.browser?.onOpenTabFromPopup?.((data) => {
       if (data?.url) {
-        openDock();
+        if (!isVisible) setUnread(true);
         createTab(data.url, true);
       }
     });
@@ -726,14 +721,16 @@
     syncToMain();
 
     return {
-      isOpen: () => isOpen,
-      open: openDock,
-      close: closeDock,
-      toggle: toggleDock,
-      openUrl: (url, opts = {}) => navigateTab(url, opts),
+      isOpen: () => isVisible,
+      setVisible,
+      open: openPage,
+      close: closePage,
+      toggle: togglePage,
+      openUrl: (url, opts = {}) => navigateTab(url, { switchToBrowser: true, ...opts }),
       getState: buildSyncSnapshot,
     };
   }
 
-  window.XiaHuaBrowserDock = { create: createBrowserDock };
+  window.XiaHuaBrowserDock = { create: createBrowserWorkbench };
+  window.XiaHuaBrowserWorkbench = { create: createBrowserWorkbench };
 })();
