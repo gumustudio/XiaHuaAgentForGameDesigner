@@ -426,6 +426,9 @@
       const target = tabs.find((t) => t.id === tabId);
       if (!target) return false;
       activeTabId = target.id;
+      if (urlInput && document.activeElement === urlInput) {
+        urlInput.blur();
+      }
       renderTabs();
       syncToMain();
       return true;
@@ -444,6 +447,9 @@
       } else if (activeTabId === tabId) {
         const nextIdx = Math.min(idx, tabs.length - 1);
         activeTabId = tabs[nextIdx].id;
+        if (urlInput && document.activeElement === urlInput) {
+          urlInput.blur();
+        }
         renderTabs();
       } else {
         renderTabs();
