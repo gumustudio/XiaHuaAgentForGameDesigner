@@ -758,12 +758,12 @@ body {
   background: var(--dsw-alias-interactive-bg-hover);
 }
 
-/* 多标签栏（对齐独立表格工作台 .xte-tabbar 极简无框胶囊风格） */
+/* 多标签栏（对齐 Chrome 标签交互：+ 圆形按钮紧贴最后一个标签右侧，标签过多时横向滚动且 + 始终保留在末端） */
 .browser-tabbar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  justify-content: flex-start;
+  gap: 4px;
   height: 38px;
   padding: 0 10px;
   background: var(--dsw-alias-bg-base);
@@ -772,7 +772,7 @@ body {
 }
 
 .browser-tabs {
-  flex: 1;
+  flex: 0 1 auto;
   min-width: 0;
   display: flex;
   align-items: center;
@@ -818,15 +818,16 @@ body {
 .browser-newtab-btn {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 27px;
-  padding: 0 9px;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
   border: none;
-  border-radius: var(--dsw-radius-sm, 8px);
+  border-radius: 50%;
+  corner-shape: round;
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
-  font-size: 12px;
   cursor: pointer;
   flex-shrink: 0;
   transition: background 110ms ease, color 110ms ease;

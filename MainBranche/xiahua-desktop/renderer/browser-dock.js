@@ -415,6 +415,9 @@
         activeTabId = id;
       }
       renderTabs();
+      if (tabsEl) {
+        try { tabsEl.scrollLeft = tabsEl.scrollWidth; } catch {}
+      }
       syncToMain();
       return tab;
     }
@@ -525,7 +528,22 @@
       syncToMain();
     }
 
-    // 顶栏与工具栏交互
+    // 顶栏与工具栏交互（支持 Chrome 同款 Ctrl+T 新建标签、Ctrl+W 关闭当前标签）
+    window.addEventListener('keydown', (e) => {
+      if (!isVisible) return;
+      if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) {
+        const k = String(e.key || '').toLowerCase();
+        if (k === 't') {
+          e.preventDefault();
+          createTab('', true);
+          urlInput?.focus();
+        } else if (k === 'w' && activeTabId) {
+          e.preventDefault();
+          closeTab(activeTabId);
+        }
+      }
+    });
+
     newTabBtn?.addEventListener('click', () => {
       createTab('', true);
       urlInput?.focus();
