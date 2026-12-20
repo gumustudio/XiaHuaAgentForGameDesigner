@@ -34,7 +34,7 @@ const STAGING_ROOT = path.join(DESKTOP_ROOT, 'build-staging');
 const DIST_ROOT = path.join(DESKTOP_ROOT, 'dist');
 
 const PKG = JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
-const APP_VERSION = PKG.version || '1.2.1';
+const APP_VERSION = PKG.version || '1.2.2';
 
 // 仅在包根目录跳过的纯测试/CI 目录（严禁跳过 docs/、assets/、skills/ 或任何运行态子目录）
 const SKIP_ROOT_DIRS = new Set([

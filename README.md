@@ -16,7 +16,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.1-111827?style=flat-square" alt="Release v1.2.1" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.2-111827?style=flat-square" alt="Release v1.2.2" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
@@ -178,7 +178,7 @@ flowchart LR
 
 ### 方式一：直接下载 Windows 安装包（推荐）
 
-1. 前往 [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) 下载最新安装包（如 `XiaHua-1.2.1-Setup-win-x64.exe`）；
+1. 前往 [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) 下载最新安装包（如 `XiaHua-1.2.2-Setup-win-x64.exe`）；
 2. 双击运行安装器（**无需预先配置任何开发环境**，约 30 秒即可启动）；
 3. 打开左下角 **「设置 → 模型」** 填入任意兼容大模型 API Key，在 **「设置 → 游戏项目」** 绑定你的策划表格目录与项目根目录即可开始工作。
 
