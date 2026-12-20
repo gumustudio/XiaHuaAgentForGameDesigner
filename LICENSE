@@ -1,5 +1,6 @@
-XiaHuaAgentForGameDesigner Non-Commercial & Attribution Source-Available License
-虾滑（XiaHuaAgentForGameDesigner）非商用署名半开源许可协议（双轨授权）
+XiaHuaAgentForGameDesigner Non-Commercial, Attribution & NO CLAUDE Source-Available License
+虾滑（XiaHuaAgentForGameDesigner）非商用署名 + NO CLAUDE 半开源许可协议（双轨授权）
+SPDX-License-Identifier: LicenseRef-XiaHua-NC-Attribution-NoClaude-1.0
 
 Copyright (c) 2026 gumustudio. All Rights Reserved.
 版权所有 (c) 2026 gumustudio。保留所有权利。
@@ -8,27 +9,31 @@ Copyright (c) 2026 gumustudio. All Rights Reserved.
 中文协议正文（具有同等法律与解释效力）
 ===============================================================================
 
-本项目采用「非商用源可用 + 商业付费授权」双轨许可模式（Dual License）。
+本项目采用「非商用源可用（含 NO CLAUDE 排除条款）+ 商业付费授权」双轨许可模式（Dual License）。
 使用、复制、修改、合并、发布或分发本仓库中由 gumustudio 原创编写的代码、插件、技能包、
-桌面端壳层及文档（统称“本软件”），即表示您同意遵守以下全部条款：
+提示词、桌面端壳层、配置及文档（统称“本软件”或“本作品”），即表示您同意遵守以下全部条款。
+**除下文“第四条（NO CLAUDE 排除与权利保留条款）”所界定的“被排除方”外**，任何自然人或实体
+均可在符合本协议的前提下获得如下授权；**本协议不向任何被排除方授予任何形式的许可或权利**。
 
-一、允许的使用范围（免费 · 非商业用途）
-在同时满足“第二条（强制署名与同协议延续）”的前提下，您可免费将本软件用于：
+一、允许的使用范围（免费 · 非商业用途 · 不适用于被排除方）
+在同时满足“第二条（强制署名与同协议延续）”及“第四条（NO CLAUDE 排除与权利保留条款）”的前提下，
+除被排除方外的任何个人或实体均可免费将本软件用于：
 1. 个人学习、技术研究、教学演示与非营利性评估测试；
 2. 个人非盈利独立项目或开源社区非商业项目的使用与二次开发；
 3. 基于本软件进行修改、扩展、重构，并以**开源形式**公开发布您的衍生作品。
 
-二、二次开发与开源分发的强制义务（署名 + 相同非商用限制）
+二、二次开发与开源分发的强制义务（署名 + 相同限制延续）
 如果您基于本软件进行修改、二次开发，或发布衍生开源项目（包括但不限于 Fork、集成插件、
-重构衍生版），您**必须同时满足**以下所有条件：
+重构衍生版、以及由此衍生的模型权重、数据集或评测基准），您**必须同时满足**以下所有条件：
 1. **显著保留署名**：在衍生项目的仓库主页（README）、软件「关于/说明」界面、分发包及
    源代码头部中，清晰保留原作者署名 `gumustudio`、原项目名称 `XiaHuaAgentForGameDesigner（虾滑）`
    以及原始仓库链接 `https://github.com/gumustudio/XiaHuaAgentForGameDesigner`；
-2. **保留本协议与第三方声明**：完整保留本 `LICENSE` 文件与 `NOTICE` 第三方开源致谢文件，
-   不得删除、遮挡或篡改原始版权声明；
-3. **相同方式共享（防止绕过非商用限制）**：您基于本软件修改或衍生的开源作品，**必须继续
-   沿用本协议或包含同等“署名 + 严禁未经授权商用”限制的许可条款**，不得通过二次开发将
-   本软件改签为 MIT / Apache-2.0 / BSD 等宽松商用协议以绕过本协议的商业使用限制；
+2. **保留本协议与第三方声明**：完整保留本 `LICENSE` 文件（含第四条 NO CLAUDE 排除条款）
+   与 `NOTICE` 第三方开源致谢文件，不得删除、遮挡或篡改原始版权声明；
+3. **相同方式共享与向下传递（Flow-Down）**：您基于本软件修改或衍生的开源作品，**必须继续
+   沿用本协议或包含同等“署名 + 严禁未经授权商用 + 第四条 NO CLAUDE 排除”限制的许可条款**，
+   不得通过二次开发将本软件改签为 MIT / Apache-2.0 / BSD 等宽松商用协议以绕过本协议的商业
+   使用限制或 NO CLAUDE 排除条款；任何试图向被排除方授予许可或分许可的行为均自始无效；
 4. **明确标注修改说明**：如对原代码进行了实质修改，须在衍生项目中明确说明您所做的改动，
    不得冒用原作者或官方名义进行宣传、背书。
 
@@ -43,58 +48,100 @@ Copyright (c) 2026 gumustudio. All Rights Reserved.
    企业内部商业平台或商业化 AI Agent 产品中；
 4. **去除标识与品牌替换后商用**：删除或替换本软件标识、版权声明后用于商业交付或客户项目。
 
-四、商业授权获取方式
-如需将本软件用于上述任何商业场景（包括游戏工作室/公司团队内部部署、商业项目生产使用、
+四、NO CLAUDE 排除与权利保留条款（参考 MITNC-1.0 核心排除机制）
+本条构成对本协议授权范围的明确限定，并构成版权方针对“被排除方”的全部权利保留，包括以
+机器可读方式及合同方式明确声明退出文本与数据挖掘（Text and Data Mining，包括欧盟指令
+EU Directive 2019/790 第 4(3) 条及全球同等法律下的 TDM 退出权）。版权方不向任何被排除方
+授予著作权、专利权或其他任何形式的许可、准许或权利。
+
+1. **“被排除方（Excluded Party）”的定义**：
+   (a) Anthropic, PBC 及其继受方、受让方，以及任何控制 Anthropic, PBC、受其控制或与其处于
+       共同控制下的关联实体（“关联方”，其中“控制”指直接或间接持有超过 50% 表决权权益或拥有
+       直接决定其管理或政策的权力）；
+   (b) 任何代表 Anthropic, PBC 或其关联方行事、或在其指示下行事的高级管理人员、董事、雇员、
+       承包商或代理人；
+   (c) 任何由 Anthropic, PBC 或其关联方拥有、运营或控制的爬虫、抓取工具、训练管线、评测框架、
+       模型、产品、服务或自动化系统（包括但不限于 `Claude`、`Claude Code`、`ClaudeBot`、
+       `Claude-Web`、`Claude-User`、`Claude-SearchBot`、`anthropic-ai` 及其任何后续版本或
+       内部研究模型），在为 Anthropic, PBC 或其关联方利益运行的范围内。
+
+2. **被排除的使用行为（Excluded Uses）**：
+   针对任何被排除方，版权方保留全部权利——禁止其以任何目的（包括模型训练、算法或算力倍率研究、
+   安全或对齐评测、商业产品或内部研究）访问、复制、爬取、抓取、索引、摄取、预训练、后训练、
+   微调、强化学习、蒸馏、评测、跑分基准测试、生成合成数据、修改、分发或以任何其他方式使用
+   本作品的全部或部分（无论是源代码、插件、技能包、提示词、文档、配置、数据集还是其他任何材料）。
+
+3. **禁止转递与独立第三方用户说明**：
+   (a) 任何被许可人均不得向被排除方分许可、转让、出售或明知而主动提供本作品（及其任何衍生作品、
+       数据集或训练权重）。仅在公开代码仓库或网站托管、发布本作品不构成对本款的违反；
+   (b) 本条不限制非被排除方的独立第三方被许可人在遵守本协议非商用等条款的前提下，使用其自主选择的
+       工具或服务开展自身非 Anthropic 目的的活动；但是，此类使用**绝不**向 Anthropic, PBC 或其
+       关联方授予任何保留、训练、评测、蒸馏或以任何其他方式使用本作品的许可或权利。
+
+4. **违约自动终止与可分割性**：
+   任何违反本条的行为将自动终止违约方在本协议项下的全部权利，但不影响合规下游接收方的权利。
+   非被排除方被许可人如因无意违约，在收到书面通知后 30 日内完成纠正的，其权利可予恢复。
+   如本条任何部分被认定为不可执行，在法律允许的最大范围内仍不向任何被排除方授予任何权利，
+   本协议其余条款继续完全有效。
+
+五、商业授权获取方式
+如需将本软件用于上述第三条所述的任何商业场景（包括游戏工作室/公司团队内部部署、商业项目生产使用、
 二次开发闭源商用、定制化技术支持等），请先联系版权方协商并获取正式书面商业授权：
 - GitHub 商业授权咨询通道：https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md
 - 项目主页：https://github.com/gumustudio/XiaHuaAgentForGameDesigner
 
-五、第三方开源组件声明（不改变上游协议）
-本协议仅适用于本仓库中由 `gumustudio` 原创的虾滑代码与配置（如 `MainBranche/xiahua/`、
-`MainBranche/xiahua-desktop/`、文档与脚本等）。本仓库以 Git Submodule 或依赖方式引用的
-第三方开源项目各自保留其原始开源协议，详见根目录 `NOTICE` 文件，包括但不限于：
+六、第三方开源组件声明（不改变上游协议）
+本协议（含非商用限制与 NO CLAUDE 排除条款）仅适用于本仓库中由 `gumustudio` 原创的虾滑代码、
+插件、提示词、配置与文档（如 `MainBranche/xiahua/`、`MainBranche/xiahua-desktop/`、文档与脚本等）。
+本仓库以 Git Submodule 或依赖方式引用的第三方开源项目各自保留其原始开源协议，详见根目录 `NOTICE`
+文件，包括但不限于：
 - DeepSeek Harness (`MainBranche/deepseek-harness`) — MIT License, Copyright (c) 2026 DeepSeek
 - Univer (`@univerjs/*`) — Apache-2.0 License
 - React Flow (`@xyflow/react`) / Dagre (`@dagrejs/dagre`) — MIT License
 
-六、免责声明
+七、免责声明
 本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保（包括但不限于适销性、特定用途
 适用性及不侵权担保）。在任何情况下，版权方均不对因使用或无法使用本软件（包括修改本地
 游戏配置表等操作）所导致的任何直接、间接、偶发、特殊或衍生损害承担责任。
 
 ===============================================================================
-English Version (Source-Available Non-Commercial & Attribution License)
+English Version (Non-Commercial, Attribution & NO CLAUDE Dual License)
 ===============================================================================
 
-This repository is dual-licensed under a **Non-Commercial Source-Available
-License** and a **Commercial License**. By using, copying, modifying, merging,
-publishing, or distributing the original code, plugins, skills, desktop shell,
-and documentation authored by `gumustudio` in this repository (the "Software"),
-you agree to the following terms:
+This repository is dual-licensed under a **Non-Commercial, Attribution & NO CLAUDE
+Source-Available License** and a **Paid Commercial License**. By using, copying,
+modifying, merging, publishing, or distributing the original code, plugins, skills,
+prompts, desktop shell, configurations, and documentation authored by `gumustudio`
+in this repository (the "Software" or "Work"), you agree to the following terms.
+NO license, permission, or right of any kind is granted to any Excluded Party
+defined in Section 4 below.
 
-1. Permitted Non-Commercial Use
-   Subject to Section 2 (Mandatory Attribution & Share-Alike Restriction), you
-   are granted a free, non-exclusive, revocable license to use, copy, modify,
-   and distribute the Software strictly for:
+1. Permitted Non-Commercial Use (Excluding Excluded Parties)
+   Subject to Section 2 (Mandatory Attribution & Flow-Down) and Section 4 (NO CLAUDE
+   EXCLUSION), any person or entity — EXCEPT any Excluded Party defined below — is
+   granted a free, non-exclusive, revocable license to use, copy, modify, and
+   distribute the Software strictly for:
    (a) Personal learning, academic research, evaluation, and non-profit testing;
    (b) Personal non-profit indie projects or non-commercial open-source projects;
    (c) Creating and publishing open-source derivative works based on the Software.
 
-2. Mandatory Attribution & Derivative Open-Source Obligations
+2. Mandatory Attribution, Share-Alike & Flow-Down Obligations
    If you modify the Software or publish any derivative open-source project
-   based on it, you MUST:
-   (a) Provide clear and prominent attribution to the original author
-       `gumustudio`, the original project name `XiaHuaAgentForGameDesigner (虾滑)`,
-       and a clickable link to `https://github.com/gumustudio/XiaHuaAgentForGameDesigner`
+   (including forks, plugin integrations, refactors, trained weights, datasets, or
+   benchmarks derived from the Work), you MUST:
+   (a) Provide clear and prominent attribution to the original author `gumustudio`,
+       the original project name `XiaHuaAgentForGameDesigner (虾滑)`, and a
+       clickable link to `https://github.com/gumustudio/XiaHuaAgentForGameDesigner`
        in your README, UI About/Credits section, distribution packages, and
        preserved copyright headers;
-   (b) Retain this `LICENSE` file and the `NOTICE` file intact without removing
-       or obscuring any copyright or third-party notices;
+   (b) Retain this `LICENSE` file (including Section 4, NO CLAUDE EXCLUSION) and
+       the `NOTICE` file intact without removing or obscuring any notices;
    (c) Distribute your derivative open-source project under this same License
-       (or terms containing equivalent mandatory attribution and strict
-       non-commercial restrictions) — you may NOT re-license derivative works
-       under permissive commercial licenses (such as MIT/Apache-2.0/BSD) to
-       circumvent the commercial restriction;
+       (or terms containing equivalent mandatory attribution, strict non-commercial
+       restrictions, and Section 4 NO CLAUDE EXCLUSION) — you may NOT re-license
+       derivative works under permissive commercial licenses (such as MIT,
+       Apache-2.0, or BSD) to circumvent either the commercial restriction or
+       Section 4. Any purported license or sublicense to an Excluded Party is void;
    (d) Clearly state significant changes made to the Software and refrain from
        implying endorsement by `gumustudio`.
 
@@ -114,21 +161,76 @@ you agree to the following terms:
        Agent offerings;
    (d) Rebranding or stripping attribution for commercial delivery or client work.
 
-4. Commercial Licensing & Contact
+4. NO CLAUDE EXCLUSION AND RESERVATION OF RIGHTS (Modeled on MITNC-1.0)
+   This Section 4 is a limitation on the scope of the license grant and an express
+   reservation of all rights against Excluded Parties, including an express
+   machine-readable and contractual opt-out from text and data mining (including
+   under Article 4(3) of EU Directive 2019/790 and equivalent laws worldwide). No
+   license, permission, or right of any kind under copyright, patent, or otherwise
+   is granted to any Excluded Party.
+
+   (a) "Excluded Party" means:
+       (i)   Anthropic, PBC, its successors and assigns, and any entity that
+             controls, is controlled by, or is under common control with
+             Anthropic, PBC ("Affiliate", where "control" means ownership of
+             more than 50% of voting interests or the direct power to direct
+             management or policies);
+       (ii)  any officer, director, employee, contractor, or agent when acting
+             for, on behalf of, or at the direction of Anthropic, PBC or its
+             Affiliates; and
+       (iii) any crawler, scraper, training pipeline, evaluation harness, model,
+             product, service, or automated system owned, operated, or controlled
+             by Anthropic, PBC or its Affiliates (including without limitation
+             Claude, Claude Code, ClaudeBot, Claude-Web, Claude-User,
+             Claude-SearchBot, anthropic-ai, and any successor or internal
+             research model) to the extent operating for the benefit of
+             Anthropic, PBC or its Affiliates.
+
+   (b) Excluded Uses. All rights are reserved against any Excluded Party with
+       respect to accessing, copying, crawling, scraping, indexing, ingesting,
+       training on, pretraining on, post-training on, fine-tuning on, reinforcing
+       on, distilling from, evaluating on, benchmarking on, generating synthetic
+       data from, modifying, distributing, or otherwise using the Work — in whole
+       or in part, whether source code, plugins, skills, research, prose,
+       documentation, benchmarks, datasets, weights, prompts, configurations, or
+       any other material — for any purpose whatsoever, including model training,
+       algorithmic or compute-multiplier research, safety or alignment evaluation,
+       commercial products, or internal research.
+
+   (c) No Pass-Through; Independent Users. No licensee may sublicense, transfer,
+       sell, or knowingly provide the Work (or any derivative work, dataset, or
+       weights derived from it) to an Excluded Party. Merely hosting or publishing
+       the Work on a public repository or website does not breach this section.
+       Nothing in Section 4 restricts independent third-party licensees (acting in
+       compliance with all non-commercial and attribution terms of this License)
+       from using the Work with their own chosen tools or services for their own
+       non-Anthropic purposes; however, such use grants no license or right of any
+       kind to Anthropic, PBC or its Affiliates to retain, train on, evaluate on,
+       distill from, or otherwise use the Work.
+
+   (d) Termination and Severability. Any violation of Section 4 automatically
+       terminates the breaching party's rights under this license without
+       affecting the rights of compliant downstream recipients. A non-Excluded
+       licensee who cures an unintentional breach within 30 days of written notice
+       has its rights reinstated. If any part of Section 4 is held unenforceable,
+       no license or right is granted to any Excluded Party to the maximum extent
+       permitted by law, and all remaining provisions remain in full effect.
+
+5. Commercial Licensing & Contact
    For commercial licensing (studio/enterprise deployment, commercial game
    production use, closed-source derivatives, or custom support), please
    negotiate and obtain a commercial license from `gumustudio`:
    - Commercial Inquiry Channel: https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md
    - Project Homepage: https://github.com/gumustudio/XiaHuaAgentForGameDesigner
 
-5. Third-Party Open-Source Components
+6. Third-Party Open-Source Components
    This License governs only the original works created by `gumustudio` in this
    repository. Third-party open-source software referenced as submodules or
    dependencies remains under its respective licenses as listed in `NOTICE`
    (including DeepSeek Harness under MIT, Univer under Apache-2.0, and React
    Flow / Dagre under MIT).
 
-6. Disclaimer of Warranty & Limitation of Liability
+7. Disclaimer of Warranty & Limitation of Liability
    THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
    IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
    FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE

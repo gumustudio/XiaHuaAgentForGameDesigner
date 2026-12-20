@@ -21,6 +21,7 @@ Unify fragmented game-design workflows across **Spreadsheets · System Design Do
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Policy-No%20Claude%20%2F%20Anthropic-DC2626?style=flat-square" alt="No Claude" /></a>
 </p>
 
 <p>
@@ -210,13 +211,14 @@ npm run dist:win
 
 Copyright © 2026 **gumustudio**. All Rights Reserved.
 
-Dual-track **Non-Commercial Source-Available + Paid Commercial License** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)):
+Dual-track **Non-Commercial, Attribution & NO CLAUDE Source-Available License + Paid Commercial License** (see [LICENSE](LICENSE) and [NOTICE](NOTICE)):
 
 | Use Case | Terms |
 |---|---|
-| Personal study, research & non-profit evaluation | **Free**, preserve copyright & license notices |
-| Non-commercial open-source forks & derivatives | **Free**, must prominently attribute `gumustudio` + original repo and retain identical non-commercial restrictions |
+| Personal study, research & non-profit evaluation | **Free** (excluding Excluded Parties), preserve copyright & license notices |
+| Non-commercial open-source forks & derivatives | **Free**, must prominently attribute `gumustudio` + original repo and retain identical non-commercial & NO CLAUDE restrictions |
 | Commercial companies, game studios & production use | **Paid commercial license required** |
 | Resale, sublicensing, SaaS or closed-source integration | **Paid commercial license required** |
+| **Anthropic, PBC & Affiliates** (Claude, Claude Code, ClaudeBot, training/distillation/eval pipelines) | **Strictly Excluded** (modeled on [MITNC-1.0](https://github.com/the-shop/mitnc); all rights reserved including EU DSM Directive Art. 4(3) TDM opt-out; independent third-party users remain free to choose their own tools for compliant non-commercial use without granting Anthropic any rights) |
 
 - **Commercial Inquiries**: [Open a Commercial License Issue](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md)

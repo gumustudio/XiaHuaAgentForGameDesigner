@@ -4,9 +4,11 @@ XiaHuaAgentForGameDesigner（虾滑）— 第三方开源组件声明（NOTICE�
 Copyright (c) 2026 gumustudio
 
 本文件列明本仓库（XiaHuaAgentForGameDesigner）通过 Git Submodule 或包依赖方式引用的
-主要第三方开源项目。根目录 `LICENSE` 中的非商用双轨许可协议**仅适用于 `gumustudio` 原创
-编写的虾滑代码与资源**；下述第三方组件各自保留其原始开源协议及版权归属，不受本仓库
-非商用附加条款限制。
+主要第三方开源项目。根目录 `LICENSE` 中的非商用署名 + NO CLAUDE 双轨许可协议**仅适用于
+`gumustudio` 原创编写的虾滑代码、插件、提示词、配置与资源**；下述第三方组件各自保留其原始
+开源协议及版权归属，不受本仓库非商用及 NO CLAUDE 附加条款限制。
+
+> 说明：根目录 `LICENSE` 中第四条「NO CLAUDE 排除与权利保留条款」参考自 [MITNC-1.0](https://github.com/the-shop/mitnc)（Copyright (c) 2026 The Shop）的核心排除结构，并与本项目原有的非商用署名双轨许可融合适用。
 
 1. DeepSeek Harness (`MainBranche/deepseek-harness`, Git Submodule)
    - 项目主页：https://github.com/deepseek-ai/deepseek-harness

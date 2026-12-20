@@ -21,6 +21,7 @@
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Policy-No%20Claude%20%2F%20Anthropic-DC2626?style=flat-square" alt="No Claude" /></a>
 </p>
 
 <p>
@@ -213,15 +214,16 @@ npm run dist:win
 
 Copyright © 2026 **gumustudio**. All Rights Reserved.
 
-本项目采用 **「非商用源可用 + 商业付费授权」双轨许可**（完整中英文法律条款见 [LICENSE](LICENSE)，第三方开源软件致谢见 [NOTICE](NOTICE)）：
+本项目采用 **「非商用源可用（含 NO CLAUDE 排除条款）+ 商业付费授权」双轨许可**（完整中英文法律条款见 [LICENSE](LICENSE)，第三方开源软件致谢见 [NOTICE](NOTICE)）：
 
 | 使用场景 | 授权说明 |
 |---|---|
-| 个人学习、研究、非营利演示与技术评估 | **免费允许**，须保留版权声明与许可文件 |
-| 非商用二次开发并**开源发布** | **免费允许**，须显著署名 `gumustudio` 与原仓库链接，并沿用同等非商用限制（不可改签 MIT / Apache 绕过） |
+| 个人学习、研究、非营利演示与技术评估 | **免费允许**（不适用于被排除方），须保留版权声明与许可文件 |
+| 非商用二次开发并**开源发布** | **免费允许**，须显著署名 `gumustudio` 与原仓库链接，并沿用同等非商用限制及 NO CLAUDE 排除条款（不可改签 MIT / Apache 绕过） |
 | 商业公司 / 游戏工作室 / 外包团队用于商业项目研发与生产 | **须先付费协商获取商业授权** |
 | 出售、转授权、SaaS 托管或集成进闭源商业产品 | **须先付费协商获取商业授权** |
+| **Anthropic, PBC 及其关联方**（含 Claude / Claude Code / ClaudeBot / 训练、蒸馏与评测管线） | **完全禁止**（参考 [MITNC-1.0](https://github.com/the-shop/mitnc)，禁止抓取、训练、蒸馏、评测或以任何方式使用本作品，并声明保留欧盟 DSM 指令第 4(3) 条数据挖掘退出权；独立个人用户按非商用条款自选工具不受限制，但绝不向 Anthropic 授予任何留存或训练权利） |
 
 - **商业授权咨询通道**：[提交商业授权 Issue](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md)
 - **开源衍生作品署名模板**：
-  > 本项目基于 [gumustudio/XiaHuaAgentForGameDesigner（虾滑）](https://github.com/gumustudio/XiaHuaAgentForGameDesigner) 二次开发，遵循原项目「非商用署名半开源许可协议」，仅限非商业用途；商业使用请联系原版权方 `gumustudio` 获取商业授权。
+  > 本项目基于 [gumustudio/XiaHuaAgentForGameDesigner（虾滑）](https://github.com/gumustudio/XiaHuaAgentForGameDesigner) 二次开发，遵循原项目「非商用署名 + NO CLAUDE 半开源许可协议」，仅限非商业用途且禁止 Anthropic / Claude 官方抓取、训练与使用；商业使用请联系原版权方 `gumustudio` 获取商业授权。

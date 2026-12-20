@@ -234,7 +234,7 @@ export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInf
     commercialIssueUrl: GITHUB_COMMERCIAL_ISSUE_URL,
     updatesDir: join(dataDir, 'updates'),
     statePath: join(dataDir, 'xiahua-update-state.json'),
-    licenseTitle: '非商用署名半开源许可协议（双轨授权）',
+    licenseTitle: '非商用署名 + NO CLAUDE 半开源许可协议（双轨授权）',
     copyright: 'Copyright © 2026 gumustudio',
   }
 }

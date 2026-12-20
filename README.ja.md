@@ -21,6 +21,7 @@
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/Policy-No%20Claude%20%2F%20Anthropic-DC2626?style=flat-square" alt="No Claude" /></a>
 </p>
 
 <p>
@@ -176,13 +177,14 @@ flowchart LR
 
 Copyright © 2026 **gumustudio**. All Rights Reserved.
 
-本プロジェクトは **「非商用ソース公開 ＋ 商用有料ライセンス」** のデュアルライセンスを採用しています（詳細は [LICENSE](LICENSE) および [NOTICE](NOTICE) を参照）：
+本プロジェクトは **「非商用ソース公開（NO CLAUDE 除外条項付き）＋ 商用有料ライセンス」** のデュアルライセンスを採用しています（詳細は [LICENSE](LICENSE) および [NOTICE](NOTICE) を参照）：
 
 | 利用形態 | 条件 |
 |---|---|
-| 個人学習・研究・非営利デモおよび評価 | **無料**（著作権表示とライセンス文書の保持が必要） |
-| 非商用での改変・オープンソース公開 | **無料**（`gumustudio` と元リポジトリの明記、および同一非商用制限の継承が必須） |
+| 個人学習・研究・非営利デモおよび評価 | **無料**（除外対象者を除く。著作権表示とライセンス文書の保持が必要） |
+| 非商用での改変・オープンソース公開 | **無料**（`gumustudio` と元リポジトリの明記、および同一の非商用制限・NO CLAUDE 除外条項の継承が必須） |
 | 企業・ゲームスタジオ・外注先での商用開発および実務利用 | **事前の有償商用ライセンス契約が必要** |
 | 販売・再配布・SaaS 提供・クローズド製品への組込 | **事前の有償商用ライセンス契約が必要** |
+| **Anthropic, PBC および関連会社**（Claude / Claude Code / ClaudeBot / 学習・蒸留・評価パイプライン） | **一切禁止**（[MITNC-1.0](https://github.com/the-shop/mitnc) 準拠の除外条項および EU 指令 2019/790 第 4 条(3) TDM オプトアウトを明示；独立した個人利用者のツール選択自体は制限しませんが、Anthropic への権利付与は一切行われません） |
 
 - **商用ライセンスのお問い合わせ**：[Commercial License Issue](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/issues/new?template=commercial-license.md)

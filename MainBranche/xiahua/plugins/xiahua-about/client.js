@@ -635,7 +635,7 @@ window.__ModuleLoader__.load({
                 'div',
                 { className: 'xha-row-main' },
                 h('div', { className: 'xha-row-label' }, '版权与许可'),
-                h('div', { className: 'xha-row-meta' }, `${runtime.copyright || 'Copyright © 2026 gumustudio'} · 非商用署名半开源，商用需授权`),
+                h('div', { className: 'xha-row-meta' }, `${runtime.copyright || 'Copyright © 2026 gumustudio'} · 非商用署名半开源 · NO CLAUDE · 商用需授权`),
               ),
               h(ChevronIcon, { expanded: showLicenseDetails }),
             ),
@@ -643,8 +643,9 @@ window.__ModuleLoader__.load({
               ? h(
                 'ul',
                 { className: 'xha-license-list' },
-                h('li', null, '个人学习与非商用开源二开免费，须署名 gumustudio 并沿用相同非商用限制。'),
+                h('li', null, '个人学习与非商用开源二开免费，须署名 gumustudio 并沿用相同非商用及 NO CLAUDE 限制。'),
                 h('li', null, '企业、工作室商业项目研发生产或闭源/付费集成，须先联系版权方获取商业授权。'),
+                h('li', null, '禁止 Anthropic, PBC 及 Claude / ClaudeBot 官方抓取、训练、蒸馏、评测或以任何方式使用本作品。'),
                 h('li', null, '致谢开源组件：DeepSeek Harness (MIT)、Univer (Apache-2.0)、React Flow & Dagre (MIT)。'),
               )
               : null,

@@ -54,7 +54,7 @@ XiaHuaAgentForGameDesigner/
 │       ├── tables-editor/                  # Standalone open-source Univer preset spreadsheet workbench
 │       ├── tables-backend/                 # Node IPC gateway (ExcelJS I/O, watcher, dirty lock, recent list)
 │       └── scripts/                        # Build & Windows installer packaging scripts
-├── LICENSE                                 # Dual License (Non-Commercial Attribution + Paid Commercial)
+├── LICENSE                                 # Dual License (Non-Commercial Attribution + NO CLAUDE + Paid Commercial)
 ├── NOTICE                                  # Third-party open-source attributions
 ├── README.md                               # Chinese README (简体中文)
 ├── README.en.md                            # English README
