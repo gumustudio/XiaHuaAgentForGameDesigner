@@ -16,6 +16,22 @@ export const name = 'xiahua-flowchart'
 export function apply(ctx) {
   let latestEvent = null
 
+  // 升级兼容：清理旧版（<=1.2.0）在 localStorage 中持久化残留的右侧边栏 xiahua-flowchart 幽灵标签
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      const prefix = 'dsh.sidebar-right.v1.'
+      for (let i = window.localStorage.length - 1; i >= 0; i--) {
+        const key = window.localStorage.key(i)
+        if (!key || !key.startsWith(prefix)) continue
+        const raw = window.localStorage.getItem(key)
+        if (!raw || !raw.includes('xiahua-flowchart')) continue
+        window.localStorage.removeItem(key)
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+
   ctx.effect(() => {
     if (typeof EventSource === 'undefined') return undefined
     let es = null

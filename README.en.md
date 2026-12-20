@@ -16,7 +16,7 @@ Unify fragmented game-design workflows across **Spreadsheets · System Design Do
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-111827?style=flat-square" alt="Release v1.2.0" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.1-111827?style=flat-square" alt="Release v1.2.1" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
@@ -178,7 +178,7 @@ See [Doc/ARCHITECTURE.md](Doc/ARCHITECTURE.md) for module boundaries, IPC protoc
 
 ### Option 1: Windows Release Installer (Recommended)
 
-1. Download the latest installer (e.g. `XiaHua-1.2.0-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
+1. Download the latest installer (e.g. `XiaHua-1.2.1-Setup-win-x64.exe`) from [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest).
 2. Run the installer (~30s fast setup, **no developer tools required**).
 3. Add any compatible LLM API key in **Settings → Models**, then bind your spreadsheet and project folders in **Settings → Game Project**.
 

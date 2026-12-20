@@ -16,7 +16,7 @@
 </p>
 
 <p>
-  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.0-111827?style=flat-square" alt="Release v1.2.0" /></a>
+  <a href="https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases"><img src="https://img.shields.io/badge/Release-v1.2.1-111827?style=flat-square" alt="Release v1.2.1" /></a>
   <img src="https://img.shields.io/badge/Platform-Windows%20x64-374151?style=flat-square" alt="Windows x64" />
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
@@ -167,7 +167,7 @@ flowchart LR
 
 ## クイックスタート
 
-1. [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) から最新の Windows インストーラー（例：`XiaHua-1.2.0-Setup-win-x64.exe`）をダウンロードします。
+1. [**GitHub Releases**](https://github.com/gumustudio/XiaHuaAgentForGameDesigner/releases/latest) から最新の Windows インストーラー（例：`XiaHua-1.2.1-Setup-win-x64.exe`）をダウンロードします。
 2. 実行して約 30 秒で起動（事前環境構築は不要）。
 3. **「設定 → モデル」** で任意の互換 LLM API キーを設定し、**「設定 → ゲームプロジェクト」** で企画テーブルフォルダを指定すればすぐ利用開始できます。
 
