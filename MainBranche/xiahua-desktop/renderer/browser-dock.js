@@ -539,8 +539,9 @@
       }
       layerEl?.classList.toggle('is-ai-operating', aiOperating);
       if (aiStatusTextEl) {
-        const actionPart = info?.action ? ` · ${info.action}` : '';
-        aiStatusTextEl.textContent = `虾滑正在操作网页${actionPart} · 点击页面或右侧按钮可随时人工接管`;
+        const action = String(info?.action || '').trim();
+        aiStatusTextEl.textContent = action ? `AI 操控中 · ${action}` : 'AI 操控中';
+        aiStatusTextEl.title = '点击网页任意位置或「接管」可随时人工接管';
       }
       onAiActivityChange?.(aiOperating, info);
       if (info?.takeover) {

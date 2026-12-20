@@ -699,36 +699,58 @@ body {
   z-index: 0;
 }
 
-/* AI 正在操作状态指示条 */
+/* AI 操控轻量悬浮胶囊（居中浮于视口底部，零占位不挤压标签栏与网页内容，对齐 DSH 极简质感） */
 .browser-ai-banner {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 6px 14px;
-  background: var(--dsw-alias-state-business-tertiary);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-state-business-primary);
-  font-size: 12px;
-  font-weight: 500;
-  flex-shrink: 0;
-}
-
-.browser-ai-actions {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 25;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  gap: 8px;
+  height: 34px;
+  max-width: min(440px, calc(100% - 32px));
+  padding: 0 5px 0 13px;
+  border-radius: 9999px;
+  corner-shape: round;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px) saturate(160%);
+  -webkit-backdrop-filter: blur(14px) saturate(160%);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  box-shadow: 0 8px 24px rgba(15, 17, 21, 0.1), 0 1px 3px rgba(15, 17, 21, 0.05);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  font-weight: 500;
+  animation: browser-pill-in 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+body[data-ds-dark-theme] .browser-ai-banner {
+  background: rgba(34, 34, 37, 0.9);
+  border-color: var(--dsw-alias-border-l3);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42), 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+@keyframes browser-pill-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
 }
 
 .browser-ai-pulse {
-  width: 7px;
-  height: 7px;
+  width: 6.5px;
+  height: 6.5px;
   border-radius: 50%;
   corner-shape: round;
-  background: var(--dsw-alias-state-business-primary);
-  box-shadow: 0 0 0 3px rgba(65, 118, 230, 0.22);
+  background: #22c55e;
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
   flex-shrink: 0;
-  animation: browser-ai-beacon 1.3s ease-in-out infinite;
+  animation: browser-ai-beacon 1.35s ease-in-out infinite;
 }
 
 @keyframes browser-ai-beacon {
@@ -737,30 +759,70 @@ body {
 }
 
 .browser-ai-status-text {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  color: var(--dsw-alias-label-primary);
+  letter-spacing: -0.005em;
+}
+
+.browser-ai-sep {
+  width: 1px;
+  height: 13px;
+  background: var(--dsw-alias-border-l2);
+  flex-shrink: 0;
+}
+
+.browser-ai-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
 }
 
 .browser-ai-takeover-btn {
   flex-shrink: 0;
-  height: 22px;
-  padding: 0 8px;
-  border: 1px solid var(--dsw-alias-border-l3);
-  border-radius: 6px;
-  background: var(--dsw-alias-bg-base);
-  color: var(--dsw-alias-label-primary);
+  height: 24px;
+  padding: 0 10px;
+  border: none;
+  border-radius: 9999px;
+  corner-shape: round;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
   font-family: inherit;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 500;
   cursor: pointer;
-  transition: background 120ms ease;
+  outline: none;
+  transition: background 110ms ease;
 }
 
 .browser-ai-takeover-btn:hover {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.browser-ai-icon-btn {
+  flex-shrink: 0;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.browser-ai-icon-btn:hover {
   background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
 }
 
 /* 多标签栏（对齐 Chrome 标签交互：+ 圆形按钮紧贴最后一个标签右侧，标签过多时横向滚动且 + 始终保留在末端） */
