@@ -21,7 +21,7 @@
   <a href="NOTICE"><img src="https://img.shields.io/badge/Runtime-DeepSeek%20Harness%20v0.3-2563EB?style=flat-square" alt="DeepSeek Harness v0.3" /></a>
   <img src="https://img.shields.io/badge/Tables-Univer%20v1.6%20%2B%20Lossless%20OOXML-059669?style=flat-square" alt="Univer v1.6 + Lossless OOXML" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-Non--Commercial%20%2B%20Attribution-D97706?style=flat-square" alt="License" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Policy-No%20Claude%20%2F%20Anthropic-DC2626?style=flat-square" alt="No Claude" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/NO%20CLAUDE-MITNC--1.0%20Excluded-DC2626?style=flat-square" alt="NO CLAUDE / MITNC-1.0" /></a>
 </p>
 
 <p>
