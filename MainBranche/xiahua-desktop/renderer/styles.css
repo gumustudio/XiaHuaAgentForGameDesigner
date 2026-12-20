@@ -437,10 +437,15 @@ body {
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
   cursor: pointer;
+  outline: none;
   transition:
     background var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     color var(--ds-transition-duration-fast) var(--ds-ease-in-out),
     border-color var(--ds-transition-duration-fast) var(--ds-ease-in-out);
+}
+
+.icon-btn:focus-visible {
+  box-shadow: 0 0 0 1.5px var(--dsw-alias-border-l3);
 }
 
 .icon-btn:hover {
@@ -793,7 +798,7 @@ body {
   height: 28px;
   min-width: 96px;
   max-width: 230px;
-  padding: 0 6px 0 10px;
+  padding: 0 6px 0 9px;
   border: none;
   border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
@@ -801,6 +806,7 @@ body {
   font-size: 12.5px;
   cursor: pointer;
   flex-shrink: 0;
+  outline: none;
   transition: background 110ms ease, color 110ms ease;
 }
 
@@ -830,6 +836,7 @@ body {
   font-family: inherit;
   cursor: pointer;
   flex-shrink: 0;
+  outline: none;
   transition: background 110ms ease, color 110ms ease;
 }
 
@@ -838,26 +845,23 @@ body {
   color: var(--dsw-alias-label-primary);
 }
 
-.browser-tab-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  corner-shape: round;
-  background: var(--dsw-alias-label-caption);
+.browser-tab-icon {
+  display: block;
   flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
 }
 
-.browser-tab.is-active .browser-tab-dot {
-  background: var(--dsw-alias-state-business-primary);
+.browser-tab.is-active .browser-tab-icon {
+  color: var(--dsw-alias-label-primary);
 }
 
 .browser-tab-spinner {
-  width: 10px;
-  height: 10px;
+  width: 11px;
+  height: 11px;
   border-radius: 50%;
   corner-shape: round;
-  border: 1.5px solid var(--dsw-alias-border-l3);
-  border-top-color: var(--dsw-alias-state-business-primary);
+  border: 1.25px solid var(--dsw-alias-border-l3);
+  border-top-color: var(--dsw-alias-label-primary);
   flex-shrink: 0;
   animation: spin 0.75s linear infinite;
 }
@@ -874,30 +878,36 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 20px;
+  height: 20px;
   border: none;
-  border-radius: 4px;
+  border-radius: 6px;
   background: transparent;
   color: var(--dsw-alias-label-tertiary);
   cursor: pointer;
   flex-shrink: 0;
-  opacity: 0.65;
+  opacity: 0.55;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease, opacity 110ms ease;
+}
+
+.browser-tab:hover .browser-tab-close,
+.browser-tab.is-active .browser-tab-close {
+  opacity: 1;
 }
 
 .browser-tab-close:hover {
   background: var(--dsw-alias-interactive-bg-active);
   color: var(--dsw-alias-label-primary);
-  opacity: 1;
 }
 
-/* 地址栏与导航按钮 */
+/* 地址栏与导航按钮（对齐 DSH 极简静谧工具栏） */
 .browser-toolbar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  height: 40px;
-  padding: 0 12px;
+  gap: 4px;
+  height: 38px;
+  padding: 0 10px;
   background: var(--dsw-alias-bg-base);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   flex-shrink: 0;
@@ -907,15 +917,16 @@ body {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
   color: var(--dsw-alias-label-secondary);
   cursor: pointer;
   flex-shrink: 0;
-  transition: background 120ms ease, color 120ms ease;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
 }
 
 .browser-icon-btn:hover:not(:disabled) {
@@ -936,24 +947,29 @@ body {
   flex: 1;
   min-width: 0;
   display: flex;
+  margin: 0 4px;
 }
 
 .browser-url-input {
   width: 100%;
   height: 28px;
-  padding: 0 10px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 8px;
+  padding: 0 11px;
+  border: 0.5px solid transparent;
+  border-radius: var(--dsw-radius-sm, 8px);
   background: var(--dsw-specific-sidebar-fill);
   color: var(--dsw-alias-label-primary);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   outline: none;
-  transition: border-color 140ms ease, background 140ms ease;
+  transition: border-color 120ms ease, background 120ms ease;
+}
+
+.browser-url-input:hover {
+  border-color: var(--dsw-alias-border-l2);
 }
 
 .browser-url-input:focus {
-  border-color: var(--dsw-alias-state-business-primary);
+  border-color: var(--dsw-alias-border-l3);
   background: var(--dsw-specific-input-major);
 }
 
@@ -990,41 +1006,121 @@ body {
   z-index: 1;
 }
 
+/* 浏览器新标签起始页（1:1 对齐 DSH 极简对话起始页：纯底色 + 居中标题 + DSH 胶囊输入栏 + 轻量快捷入口） */
 .browser-empty-state {
   position: relative;
   z-index: 2;
   margin: auto;
-  max-width: 440px;
-  padding: 32px 24px;
-  text-align: center;
+  width: 100%;
+  max-width: 580px;
+  padding: 0 24px 10vh;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 11px;
+  gap: 18px;
 }
 
-.browser-empty-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--dsw-specific-sidebar-fill);
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary);
-  display: flex;
+.browser-start-head {
+  display: inline-flex;
   align-items: center;
-  justify-content: center;
+  gap: 6px;
 }
 
-.browser-empty-title {
-  font-size: 14px;
+.browser-start-title {
+  margin: 0;
+  font-size: 20px;
   font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--dsw-alias-label-primary);
 }
 
-.browser-empty-desc {
-  font-size: 12px;
-  line-height: 1.6;
+.browser-info-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.browser-info-badge:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-secondary);
+}
+
+.browser-start-search {
+  width: 100%;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 7px 0 15px;
+  background: var(--dsw-specific-input-major);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-lg, 14px);
+  box-shadow: var(--dsw-shadow-card);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.browser-start-search:hover {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.browser-start-search:focus-within {
+  border-color: var(--dsw-alias-border-l4);
+  box-shadow: 0 4px 18px rgba(15, 17, 21, 0.06);
+}
+
+.browser-start-search-icon {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.browser-start-input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.browser-start-input::placeholder {
+  color: var(--dsw-alias-label-caption);
+}
+
+.browser-start-submit {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  corner-shape: round;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  outline: none;
+  transition: background 110ms ease, opacity 110ms ease;
+}
+
+.browser-start-submit:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.browser-start-submit:disabled {
+  opacity: 0.22;
+  cursor: default;
 }
 
 .browser-quick-links {
@@ -1032,26 +1128,27 @@ body {
   flex-wrap: wrap;
   justify-content: center;
   gap: 6px;
-  margin-top: 4px;
 }
 
 .browser-quick-pill {
-  height: 26px;
-  padding: 0 11px;
-  border: 0.5px solid var(--dsw-alias-border-l2);
-  border-radius: 999px;
-  corner-shape: round;
-  background: var(--dsw-specific-sidebar-fill);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   cursor: pointer;
-  transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
 }
 
 .browser-quick-pill:hover {
   background: var(--dsw-alias-interactive-bg-hover);
-  border-color: var(--dsw-alias-border-l3);
   color: var(--dsw-alias-label-primary);
 }
 

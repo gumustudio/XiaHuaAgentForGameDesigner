@@ -60,6 +60,9 @@
     const externalBtn = document.getElementById('browser-btn-external');
     const viewportEl = document.getElementById('browser-viewport');
     const emptyStateEl = document.getElementById('browser-empty-state');
+    const startForm = document.getElementById('browser-start-form');
+    const startInput = document.getElementById('browser-start-input');
+    const startSubmit = document.getElementById('browser-start-submit');
 
     let isVisible = false;
     let hasUnread = false;
@@ -151,7 +154,12 @@
         urlInput.value = active.url || '';
       }
       if (emptyStateEl) {
-        emptyStateEl.classList.toggle('hidden', Boolean(active.url));
+        const showEmpty = !active.url;
+        emptyStateEl.classList.toggle('hidden', !showEmpty);
+        if (showEmpty && startInput && document.activeElement !== startInput) {
+          startInput.value = '';
+          if (startSubmit) startSubmit.disabled = true;
+        }
       }
     }
 
@@ -172,9 +180,10 @@
           spin.className = 'browser-tab-spinner';
           item.appendChild(spin);
         } else {
-          const dot = document.createElement('span');
-          dot.className = 'browser-tab-dot';
-          item.appendChild(dot);
+          const iconWrap = document.createElement('span');
+          iconWrap.className = 'browser-tab-icon';
+          iconWrap.innerHTML = '<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.05" stroke-linecap="round" aria-hidden="true"><circle vector-effect="non-scaling-stroke" cx="8" cy="8" r="5.8"/><ellipse vector-effect="non-scaling-stroke" cx="8" cy="8" rx="2.5" ry="5.8"/><path vector-effect="non-scaling-stroke" d="M2.6 6.2h10.8M2.6 9.8h10.8"/></svg>';
+          item.appendChild(iconWrap);
         }
 
         const label = document.createElement('span');
@@ -186,7 +195,7 @@
         closeBtn.type = 'button';
         closeBtn.className = 'browser-tab-close';
         closeBtn.title = '关闭标签页';
-        closeBtn.innerHTML = '<svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 3l6 6M9 3l-6 6"/></svg>';
+        closeBtn.innerHTML = '<svg viewBox="0 0 16 16" width="11" height="11" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"><path vector-effect="non-scaling-stroke" d="M3.5 3.5L12.5 12.5M12.5 3.5L3.5 12.5"/></svg>';
         closeBtn.addEventListener('click', (e) => {
           e.stopPropagation();
           closeTab(tab.id);
@@ -195,6 +204,12 @@
 
         item.addEventListener('click', () => {
           switchTab(tab.id);
+        });
+        item.addEventListener('auxclick', (e) => {
+          if (e.button === 1) {
+            e.preventDefault();
+            closeTab(tab.id);
+          }
         });
         tabsEl.appendChild(item);
       }
@@ -542,7 +557,7 @@
         if (k === 't') {
           e.preventDefault();
           createTab('', true);
-          urlInput?.focus();
+          (startInput || urlInput)?.focus();
         } else if (k === 'w' && activeTabId) {
           e.preventDefault();
           closeTab(activeTabId);
@@ -552,7 +567,7 @@
 
     newTabBtn?.addEventListener('click', () => {
       createTab('', true);
-      urlInput?.focus();
+      (startInput || urlInput)?.focus();
     });
 
     backBtn?.addEventListener('click', () => {
@@ -587,6 +602,20 @@
       if (!raw.trim()) return;
       void navigateTab(raw, { waitForLoad: false });
       urlInput?.blur();
+    });
+
+    startInput?.addEventListener('input', () => {
+      if (startSubmit) startSubmit.disabled = !String(startInput.value || '').trim();
+    });
+
+    startForm?.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const raw = startInput?.value || '';
+      if (!raw.trim()) return;
+      void navigateTab(raw, { waitForLoad: false });
+      startInput.value = '';
+      if (startSubmit) startSubmit.disabled = true;
+      startInput.blur();
     });
 
     urlInput?.addEventListener('focus', () => {

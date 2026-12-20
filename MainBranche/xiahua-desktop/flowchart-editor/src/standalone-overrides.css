@@ -1,5 +1,11 @@
-/* 独立全幅流程图工作台顶栏与冲突条样式（1:1 对齐 Univer 独立表格工作台 & 独立浏览器工作台） */
+/* ==========================================================================
+ * 虾滑 V2 独立流程图工作台样式 — 1:1 对齐 DeepSeek Harness 极简设计规范
+ * - 主页对齐 DSH「表格工作台 / 技能 / 自动化任务」920px 居中无框单列排版
+ * - 页签栏对齐 DSH ui-dockkit .tabStrip（纯底色 + 0.5px 细线 + 可关闭无框胶囊）
+ * - 画布工具栏全面采用静谧透明控件，去除多余描边与视觉干扰
+ * ========================================================================== */
 
+/* ─── 顶部已打开页签栏 ─────────────────────────────────────────────────────── */
 .xhf-standalone-tabbar {
   display: flex;
   align-items: center;
@@ -17,8 +23,9 @@
   min-width: 0;
   display: flex;
   align-items: center;
-  gap: 3px;
+  gap: 2px;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   height: 100%;
 }
@@ -32,8 +39,8 @@
   align-items: center;
   gap: 6px;
   height: 28px;
-  max-width: 240px;
-  padding: 0 9px;
+  max-width: 230px;
+  padding: 0 6px 0 9px;
   border: none;
   border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
@@ -42,6 +49,7 @@
   font-size: 12.5px;
   cursor: pointer;
   flex: none;
+  outline: none;
   transition: background 110ms ease, color 110ms ease;
 }
 
@@ -58,7 +66,11 @@
 
 .xhf-file-tab-icon {
   flex: none;
-  color: var(--dsw-alias-state-business-primary, #2563eb);
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-file-tab.is-active .xhf-file-tab-icon {
+  color: var(--dsw-alias-label-primary);
 }
 
 .xhf-file-tab-label {
@@ -68,19 +80,37 @@
   min-width: 0;
 }
 
-.xhf-file-tab-count {
-  font-size: 11px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--dsw-specific-sidebar-fill);
+.xhf-tab-close {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
   color: var(--dsw-alias-label-tertiary);
-  line-height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
   flex: none;
+  opacity: 0.55;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease, opacity 110ms ease;
+}
+
+.xhf-file-tab:hover .xhf-tab-close,
+.xhf-file-tab.is-active .xhf-tab-close {
+  opacity: 1;
+}
+
+.xhf-tab-close:hover {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
 }
 
 .xhf-ai-green-dot {
-  width: 6.5px;
-  height: 6.5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   background: #22c55e;
   box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.22);
@@ -90,19 +120,213 @@
 .xhf-standalone-meta {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   flex: none;
 }
 
-.xhf-new-btn {
+/* ─── 统一静谧按钮与图标按钮（对齐 DSH Ghost / Icon Button） ─────────────── */
+.xhf-ghost-action {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 5px;
-  height: 27px;
-  padding: 0 10px;
+  height: 28px;
+  padding: 0 9px;
   border: none;
   border-radius: var(--dsw-radius-sm, 8px);
   background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 400;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-ghost-action:hover,
+.xhf-ghost-action.is-open {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-icon-btn {
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex: none;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-icon-btn:hover,
+.xhf-icon-btn.is-open {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-primary-cta {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 34px;
+  padding: 0 14px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  transition: background 110ms ease;
+}
+
+.xhf-primary-cta:hover {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+/* ─── 第二行画布工具栏（静谧无框，对齐 tables-editor .xte-toolbar） ───────── */
+.xhf-standalone-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 12px;
+  background: var(--dsw-alias-bg-base);
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+  flex: none;
+  flex-wrap: wrap;
+}
+
+.xhf-btn-save {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease, opacity 110ms ease;
+}
+
+.xhf-btn-save:disabled {
+  opacity: 0.42;
+  cursor: default;
+}
+
+.xhf-btn-save.is-dirty {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  opacity: 1;
+}
+
+.xhf-btn-save.is-dirty:hover {
+  background: var(--dsw-alias-button-primary-hover);
+}
+
+.xhf-save-status {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  padding: 0 4px;
+  white-space: nowrap;
+}
+
+.xhf-save-status.is-dirty {
+  color: var(--dsw-alias-state-warn-label);
+  font-weight: 500;
+}
+
+.xhf-divider {
+  width: 1px;
+  height: 14px;
+  background: var(--dsw-alias-border-l2);
+  margin: 0 4px;
+  flex: none;
+}
+
+.xhf-node-ghost-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-family: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-node-ghost-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+
+/* ─── 下拉菜单（全部流程图 & 更多操作，对齐 DSH MenuSurface） ─────────────── */
+.xhf-popover-wrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.xhf-dropdown-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  width: 310px;
+  max-height: 380px;
+  display: flex;
+  flex-direction: column;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 12px);
+  box-shadow: var(--dsw-shadow-popover);
+  z-index: 80;
+  overflow: hidden;
+}
+
+.xhf-dropdown-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 9px 12px 7px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-text-action {
+  border: none;
+  background: transparent;
+  padding: 2px 6px;
+  border-radius: 6px;
   color: var(--dsw-alias-label-secondary);
   font-family: inherit;
   font-size: 12px;
@@ -110,30 +334,371 @@
   transition: background 110ms ease, color 110ms ease;
 }
 
-.xhf-new-btn:hover {
+.xhf-text-action:hover {
   background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 
-.xhf-standalone-toolbar {
+.xhf-dropdown-list {
+  overflow-y: auto;
+  padding: 0 6px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.xhf-dropdown-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-dropdown-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 8px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  cursor: pointer;
+  transition: background 110ms ease;
+}
+
+.xhf-dropdown-row:hover,
+.xhf-dropdown-row.is-active {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.xhf-dropdown-icon {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-dropdown-row.is-active .xhf-dropdown-icon {
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-dropdown-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.xhf-dropdown-name {
+  font-size: 12.5px;
+  font-weight: 400;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xhf-dropdown-row.is-active .xhf-dropdown-name {
+  font-weight: 500;
+}
+
+.xhf-dropdown-sub {
+  font-size: 11px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xhf-action-menu {
+  position: absolute;
+  top: 34px;
+  right: 0;
+  min-width: 164px;
+  padding: 5px;
+  background: var(--dsw-alias-bg-layer-2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
+  border-radius: var(--dsw-radius-md, 12px);
+  box-shadow: var(--dsw-shadow-popover);
+  z-index: 80;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.xhf-action-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--dsw-alias-label-primary);
+  font-family: inherit;
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-action-menu-item:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.xhf-action-menu-item.is-danger {
+  color: var(--dsw-alias-state-error-primary, #dc2626);
+}
+
+.xhf-action-menu-item.is-danger:hover {
+  background: var(--dsw-alias-state-error-tertiary);
+}
+
+.xhf-action-menu-sep {
+  height: 0.5px;
+  margin: 4px 4px;
+  background: var(--dsw-alias-border-l2);
+}
+
+/* ─── 主页视图（1:1 对齐 DSH「表格工作台 / 技能 / 自动化任务」920px 居中极简排版） ─── */
+.xhf-home-view {
+  position: absolute;
+  inset: 0;
+  overflow-y: auto;
+  display: flex;
+  justify-content: center;
+  padding: 36px 40px 56px;
+  background: var(--dsw-alias-bg-base);
+}
+
+.xhf-home-container {
+  width: 100%;
+  max-width: 920px;
+  display: flex;
+  flex-direction: column;
+}
+
+.xhf-page-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  min-height: 40px;
-  padding: 5px 12px;
-  background: var(--dsw-alias-bg-base);
-  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
-  flex: none;
-  flex-wrap: wrap;
+  gap: 16px;
+  margin-bottom: 24px;
 }
 
+.xhf-page-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.xhf-page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-info-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: default;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-info-badge:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+
+.xhf-page-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.xhf-section-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 4px 10px;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l2);
+}
+
+.xhf-section-title-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.xhf-section-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.xhf-section-count {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-section-branch {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.xhf-home-list {
+  display: flex;
+  flex-direction: column;
+  padding-top: 6px;
+}
+
+.xhf-home-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 10px;
+  border-radius: var(--dsw-radius-sm, 8px);
+  cursor: pointer;
+  transition: background 110ms ease;
+}
+
+.xhf-home-row:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
+
+.xhf-home-row-icon {
+  flex: none;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.xhf-home-row-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.xhf-home-row-name {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xhf-home-row-sub {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.xhf-home-row-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+.xhf-home-row-time {
+  font-size: 12px;
+  color: var(--dsw-alias-label-tertiary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.xhf-row-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity 110ms ease;
+}
+
+.xhf-home-row:hover .xhf-row-actions,
+.xhf-home-row:focus-within .xhf-row-actions,
+.xhf-dropdown-row:hover .xhf-row-actions,
+.xhf-dropdown-row:focus-within .xhf-row-actions {
+  opacity: 1;
+}
+
+.xhf-row-icon-btn {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  outline: none;
+  transition: background 110ms ease, color 110ms ease;
+}
+
+.xhf-row-icon-btn:hover {
+  background: var(--dsw-alias-interactive-bg-active);
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-row-icon-btn.is-danger:hover {
+  background: var(--dsw-alias-state-error-tertiary);
+  color: var(--dsw-alias-state-error-primary, #dc2626);
+}
+
+/* 零文件极简占位（无灰框、无冗长段落，1:1 对齐 .xte-empty-placeholder） */
+.xhf-home-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 72px 16px;
+  text-align: center;
+  gap: 8px;
+}
+
+.xhf-home-empty-icon {
+  color: var(--dsw-alias-label-tertiary);
+  margin-bottom: 4px;
+}
+
+.xhf-home-empty-title {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--dsw-alias-label-primary);
+}
+
+.xhf-home-empty-sub {
+  font-size: 12.5px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+/* ─── 防冲突提示条 ─────────────────────────────────────────────────────────── */
 .xhf-conflict-banner {
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 6px 14px;
-  background: rgba(34, 197, 94, 0.1);
+  background: rgba(34, 197, 94, 0.08);
   border-bottom: 0.5px solid var(--dsw-alias-border-l2);
   color: var(--dsw-alias-label-primary);
   font-size: 12px;
@@ -145,7 +710,7 @@
   height: 7px;
   border-radius: 50%;
   background: #22c55e;
-  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.2);
+  box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.18);
   flex: none;
 }
 
@@ -157,19 +722,25 @@
   white-space: nowrap;
 }
 
-.xhf-standalone-empty .xhf-empty-sub {
-  max-width: 440px;
-  line-height: 1.65;
+/* 弹窗与主按钮暗黑模式对齐 DSH 语义 Token */
+.xhf-standalone .xhf-btn-primary {
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  border-color: transparent;
 }
 
-.xhf-standalone-empty-icon {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: var(--dsw-specific-sidebar-fill);
+.xhf-standalone .xhf-btn-primary:hover:not(:disabled) {
+  background: var(--dsw-alias-button-primary-hover);
+  opacity: 1;
+}
+
+.xhf-standalone .xhf-dialog {
   border: 0.5px solid var(--dsw-alias-border-l2);
-  color: var(--dsw-alias-label-secondary);
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  border-radius: var(--dsw-radius-lg, 14px);
+  box-shadow: var(--dsw-shadow-popover);
+}
+
+.xhf-standalone .xhf-input:focus,
+.xhf-standalone .xhf-textarea:focus {
+  border-color: var(--dsw-alias-border-l4);
 }
