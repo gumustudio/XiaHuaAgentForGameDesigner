@@ -194,6 +194,15 @@ export function apply(ctx: any): void {
     }
   }
 
+  // 分支或挂载目录改变后，旧会话必须重新读表。
+  ctx.inject(['xiahuaSettings'], (c: any) => {
+    let last = getActiveProfile()
+    c.effect(() => c.xiahuaSettings.subscribe((active: any) => {
+      if (active?.id !== last?.id || active?.excelFolder !== last?.excelFolder) indexEngine.clearBaselines()
+      last = active
+    }), 'xiahua-tables: branch baselines')
+  })
+
   const getExcelContext = () => {
     const profile = getActiveProfile()
     const excelFolder = typeof profile?.excelFolder === 'string' ? profile.excelFolder.trim() : ''
@@ -203,7 +212,7 @@ export function apply(ctx: any): void {
     return { profile, excelFolder, ignoredKeywords }
   }
 
-    const tablesHostService = {
+  const tablesHostService = {
     getExcelContext,
     getTablesCacheDir: () => tablesCacheDir,
     async investigate(query: string, maxHits = 15, sessionId?: string) {

@@ -20,9 +20,9 @@ if (-not (Test-Path $ElectronExe) -and -not (Test-Path $ElectronCmd)) {
   Write-Host '[XiaHua V2 Desktop] 首次运行，正在安装 Electron 依赖...'
   Push-Location $DesktopDir
   try {
-    & npm.cmd install
+    & npm.cmd ci
     if ($LASTEXITCODE -ne 0) {
-      throw "npm install 失败，退出码: $LASTEXITCODE"
+      throw "npm ci 失败，退出码: $LASTEXITCODE"
     }
   } finally {
     Pop-Location
@@ -44,21 +44,9 @@ if (-not (Test-Path $BundleJs)) {
 }
 
 $FlowchartDir = Join-Path $MainRoot 'xiahua\plugins\xiahua-flowchart'
-if ((Test-Path $FlowchartDir) -and (-not (Test-Path (Join-Path $FlowchartDir 'node_modules')))) {
-  Write-Host '[XiaHua V2 Desktop] 正在安装通用流程图插件依赖...'
-  Push-Location $FlowchartDir
-  try {
-    & npm.cmd install
-    if ($LASTEXITCODE -ne 0) {
-      throw "xiahua-flowchart npm install 失败，退出码: $LASTEXITCODE"
-    }
-  } finally {
-    Pop-Location
-  }
-}
-
+# 依赖补装统一由流程图构建脚本处理，首次安装和单独重建走相同入口。
 $FlowBundleJs = Join-Path $DesktopDir 'renderer\flowchart-editor.bundle.js'
-if (-not (Test-Path $FlowBundleJs)) {
+if (-not (Test-Path $FlowBundleJs) -or -not (Test-Path (Join-Path $FlowchartDir 'node_modules'))) {
   Write-Host '[XiaHua V2 Desktop] 正在构建独立流程图工作台离线包...'
   Push-Location $DesktopDir
   try {

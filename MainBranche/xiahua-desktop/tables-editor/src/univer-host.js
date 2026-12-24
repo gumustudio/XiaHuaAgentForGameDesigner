@@ -182,13 +182,14 @@ export function mountUniverWorkbook(containerEl, workbookData, options = {}) {
         const active = univerAPI.getActiveWorkbook() || workbook;
         if (typeof active?.isCellEditing === 'function' && active.isCellEditing()) {
           if (typeof active.endEditingAsync === 'function') {
-            await active.endEditingAsync(true);
+            if (await active.endEditingAsync(true) === false) return false;
           }
         }
-      } catch {
-        // ignore
-      } finally {
+        if (active?.isCellEditing?.()) return false;
         emitEditingState(false);
+        return true;
+      } catch {
+        return false;
       }
     },
     captureViewState() {

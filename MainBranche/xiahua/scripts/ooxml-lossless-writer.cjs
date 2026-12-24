@@ -1294,6 +1294,14 @@ function patchWorksheetXml(sheetXml, sst, plan) {
     if (col > maxExistingCol) maxExistingCol = col;
   }
 
+  // 追加和复制只能落在空行。即使上层表头识别有误，也不能覆盖已有单元格。
+  for (const { row } of [...(plan.appendRows || []), ...(plan.cloneRows || [])]) {
+    const existing = rowsByNum.get(row);
+    if (existing && /<(?:[\w.-]+:)?(?:v|f|is)\b/.test(existing.rawXml)) {
+      throw new Error(`第 ${row} 行已存在内容，已取消新增，请重新查表。`);
+    }
+  }
+
   // 2) 应用末尾新增行 (appendRows)：自动继承模板行高与各列边框/样式
   for (const app of plan.appendRows || []) {
     const rowNum = app.row;

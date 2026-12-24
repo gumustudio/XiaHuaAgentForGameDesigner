@@ -427,7 +427,7 @@ function createTablesEditor(mountEl, hooks = {}) {
       dom.banner.innerHTML = `
         <span>${detailText}</span>
         <div class="xte-banner-actions">
-          <button type="button" class="xte-btn xte-btn-primary" data-banner-action="force-merge-mine">以我的修改为准并合并保存</button>
+          ${cf.conflict === 'CELL_CONFLICT' ? '<button type="button" class="xte-btn xte-btn-primary" data-banner-action="force-merge-mine">以我的修改为准并合并保存</button>' : ''}
           <button type="button" class="xte-btn" data-banner-action="reload-disk">放弃本地，重载磁盘最新版</button>
         </div>
       `;
@@ -580,6 +580,8 @@ function createTablesEditor(mountEl, hooks = {}) {
     tab.ext = payload.ext;
     tab.projectName = payload.projectName || tab.projectName;
     tab.mtimeMs = payload.mtimeMs || 0;
+    tab.revision = payload.revision || '';
+    tab.editEpoch = (tab.editEpoch || 0) + 1;
     tab.warning = payload.warning || '';
     tab.baseWorkbookData = cloneWorkbookBaseline(payload.workbookData);
     tab.dirty = false;
@@ -595,6 +597,7 @@ function createTablesEditor(mountEl, hooks = {}) {
     tab.host = mountUniverWorkbook(tab.slotEl, payload.workbookData, {
       darkMode,
       onDirtyChange: (isDirty) => {
+        if (isDirty) tab.editEpoch++;
         if (tab.dirty !== isDirty) {
           tab.dirty = isDirty;
           if (isDirty) tab.aiUpdatedUnread = false;
@@ -638,6 +641,8 @@ function createTablesEditor(mountEl, hooks = {}) {
       },
     });
 
+    // 使用挂载后的样式表作为编辑基准，消除 Univer 对样式编号的规范化差异。
+    tab.baseWorkbookData = cloneWorkbookBaseline(tab.host.getSnapshot()) || tab.baseWorkbookData;
     refreshSheetContext(tab);
 
     // 首次打开时检查是否命中「设置 → 策划表格」的默认「只看自己」清单
@@ -732,6 +737,7 @@ function createTablesEditor(mountEl, hooks = {}) {
   async function reloadTabFromDisk(tab, { auto = false } = {}) {
     if (!tab) return false;
     const viewState = tab.host?.captureViewState?.() || null;
+    const epoch = tab.editEpoch;
     setLoading(true, `正在刷新 ${tab.fileName}...`);
     try {
       const res = await tablesApi.read({ filePath: tab.filePath, projectName: tab.projectName });
@@ -739,6 +745,7 @@ function createTablesEditor(mountEl, hooks = {}) {
         notify(res?.error || '重新读取表格失败');
         return false;
       }
+      if (epoch !== tab.editEpoch || tab.editingCell || tab.saving || !tab.host) return false;
       const shouldMarkUnread = Boolean(auto && (!isPageVisible || tab.key !== activeKey));
       if (shouldMarkUnread) {
         tab.aiUpdatedUnread = true;
@@ -764,9 +771,14 @@ function createTablesEditor(mountEl, hooks = {}) {
     if (!tab || !tab.host || tab.saving) return { ok: false, reason: 'busy' };
     // 若策划正在单元格内打字未按回车直接按了 Ctrl+S，先自动提交当前活动编辑格
     if (typeof tab.host.commitActiveCellEdit === 'function') {
-      await tab.host.commitActiveCellEdit();
+      if (await tab.host.commitActiveCellEdit() === false) {
+        notify('未能提交当前单元格，请确认输入后重试');
+        return { ok: false, reason: 'editing' };
+      }
     }
-    const snapshot = tab.host.getSnapshot();
+    if (!tab.host || tab.saving) return { ok: false, reason: 'busy' };
+    const savedEpoch = tab.editEpoch;
+    const snapshot = cloneWorkbookBaseline(tab.host.getSnapshot());
     if (!snapshot) return { ok: false, reason: 'no-snapshot' };
 
     tab.saving = true;
@@ -776,6 +788,8 @@ function createTablesEditor(mountEl, hooks = {}) {
         filePath: tab.filePath,
         workbookData: snapshot,
         expectedMtimeMs: tab.mtimeMs,
+        expectedRevision: tab.revision,
+        confirmedRevision: forceMode ? tab.cellConflict?.diskRevision : undefined,
         baseWorkbookData: tab.baseWorkbookData,
         forceMode,
       });
@@ -789,6 +803,19 @@ function createTablesEditor(mountEl, hooks = {}) {
         notify(res?.error || '保存表格失败');
         return { ok: false, error: res?.error };
       }
+      if (tab.editEpoch !== savedEpoch || tab.editingCell || tab.host?.isCellEditing?.()) {
+        // 已合并的外部修改尚未呈现在屏幕上时，下一次仍需做三方比较。
+        if (!res.mergedWithExternal) {
+          tab.baseWorkbookData = snapshot;
+          tab.mtimeMs = res.mtimeMs;
+          tab.revision = res.revision;
+        }
+        tab.dirty = true;
+        syncTabLockState(tab);
+        notify('已保存之前的修改，后续输入仍需保存');
+        return { ok: true, pendingEdits: true };
+      }
+      tab.revision = res.revision;
       tab.dirty = false;
       tab.editingCell = false;
       tab.editingCellRef = '';
@@ -809,6 +836,7 @@ function createTablesEditor(mountEl, hooks = {}) {
             ext: tab.ext,
             projectName: tab.projectName,
             mtimeMs: tab.mtimeMs,
+            revision: tab.revision,
             warning: tab.warning,
             workbookData: res.reloadedWorkbookData,
           },
@@ -844,7 +872,8 @@ function createTablesEditor(mountEl, hooks = {}) {
     const idx = tabs.findIndex((t) => t.key === key);
     if (idx < 0) return;
     const tab = tabs[idx];
-    if (tab.dirty) {
+    if (tab.saving) return;
+    if (tab.dirty || tab.editingCell || tab.host?.isCellEditing?.()) {
       const confirmed = window.confirm(`「${tab.fileName}」有未保存的修改，确定放弃修改并关闭吗？`);
       if (!confirmed) return;
     }
@@ -962,8 +991,7 @@ function createTablesEditor(mountEl, hooks = {}) {
     } else if (action === 'smart-merge-save' && tab) {
       void saveTab(tab);
     } else if (action === 'force-merge-mine' && tab) {
-      const mode = tab.cellConflict?.conflict === 'CELL_CONFLICT' ? 'overwrite-conflicts' : 'overwrite-all';
-      void saveTab(tab, { forceMode: mode });
+      if (tab.cellConflict?.conflict === 'CELL_CONFLICT') void saveTab(tab, { forceMode: 'overwrite-conflicts' });
     } else if (action === 'dismiss-banner' && tab) {
       tab.externalNotice = null;
       renderToolbarAndBanners();
@@ -1136,6 +1164,7 @@ function createTablesEditor(mountEl, hooks = {}) {
           fileName: t.fileName,
           ext: t.ext,
           dirty: t.dirty,
+          saving: t.saving,
           editingCell: Boolean(t.editingCell),
           editingCellRef: t.editingCellRef || '',
           aiUpdatedUnread: Boolean(t.aiUpdatedUnread),

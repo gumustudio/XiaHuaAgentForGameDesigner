@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
+import { resolveNpmCli } from './npm-cli.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const desktopRoot = path.resolve(__dirname, '..');
@@ -16,7 +17,8 @@ const mainRoot = path.resolve(desktopRoot, '..');
 const flowchartPluginDir = path.join(mainRoot, 'xiahua', 'plugins', 'xiahua-flowchart');
 const flowchartPluginNodeModules = path.join(flowchartPluginDir, 'node_modules');
 if (!fs.existsSync(flowchartPluginNodeModules) && fs.existsSync(path.join(flowchartPluginDir, 'package.json'))) {
-  execFileSync(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install'], {
+  execFileSync(process.execPath, [resolveNpmCli(), 'ci'], {
+    windowsHide: true,
     cwd: flowchartPluginDir,
     stdio: 'inherit',
   });

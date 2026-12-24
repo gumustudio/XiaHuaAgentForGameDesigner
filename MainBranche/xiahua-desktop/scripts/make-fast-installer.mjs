@@ -8,10 +8,8 @@
  *   升级时还会先跑旧版单线程卸载器，导致单次安装动辄 3~5 分钟！
  * - 本构建器生成标准 Unicode MUI2 NSIS 安装包，核心改进：
  *   1. 使用固实多线程 LZMA2 (`-t7z -mx=5 -ms=on -mmt=on`) 将 `win-unpacked` 打包为单个 `app-payload.7z`；
- *   2. 安装器内嵌 64 位 `7za.exe`（~550 KB），安装时直接一步多线程解压至目标 `$INSTDIR`，
- *      零 Temp 二次拷贝、零 1.5 万 Temp 文件清理；
- *   3. 覆盖升级时先对旧 `$INSTDIR` 做 NTFS 原子重命名（< 10ms），解压完成后由后台无窗进程静默清理旧目录，
- *      前台不阻塞等待删除旧版数万文件；
+ *   2. 解压到同盘临时目录，成功后切换，失败时保留原安装；
+ *   3. 升级和卸载只清理清单中内容未变化的程序文件，不强制关闭进程；
  *   4. 100% 沿用 electron-builder 的 Uninstall UUID (`eb18daf7-f019-5245-a08c-188f77e993bf`)、注册表项与快捷方式规范，
  *      从 v1.0.0 / v1.0.1 / v1.1.0 升级无缝衔接，卸载保留 `%APPDATA%\XiaHua` 用户数据。
  */
@@ -19,6 +17,10 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import installedFiles from './installed-files.cjs';
+
+const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 
 export const XIAHUA_UNINSTALL_UUID = 'eb18daf7-f019-5245-a08c-188f77e993bf';
 
@@ -67,7 +69,7 @@ function calcDirKb(dir) {
 }
 
 function escapeNsisStr(str) {
-  return String(str).replace(/\$/g, '$$').replace(/"/g, '$\\"');
+  return String(str).replace(/\$/g, () => '$$').replace(/"/g, '$\\"');
 }
 
 /**
@@ -92,6 +94,9 @@ export function buildFastNsisInstaller({
   fs.mkdirSync(stagingDir, { recursive: true });
   fs.mkdirSync(path.dirname(outputExe), { recursive: true });
 
+  const manifest = JSON.stringify(installedFiles.createManifest(unpackedDir));
+  const manifestHash = installedFiles.digest(manifest);
+  fs.writeFileSync(path.join(unpackedDir, installedFiles.MANIFEST), manifest);
   const payload7z = path.join(stagingDir, 'app-payload.7z');
   fs.rmSync(payload7z, { force: true });
 
@@ -130,8 +135,7 @@ export function buildFastNsisInstaller({
   const regAndShortcutsBlock = skipShortcutsAndRegistry
     ? `; [bench mode] skipped registry and shortcuts`
     : `
-  ; 复制图标用于「应用和功能」卸载列表显示
-  CopyFiles /SILENT "${escapeNsisStr(iconPath)}" "$INSTDIR\\uninstallerIcon.ico"
+  WriteRegStr HKCU "Software\\${escapeNsisStr(uninstallUuid)}" "ManifestSHA256" "${manifestHash}"
 
   ; 写入卸载程序
   WriteUninstaller "$INSTDIR\\Uninstall ${escapeNsisStr(productName)}.exe"
@@ -158,13 +162,30 @@ export function buildFastNsisInstaller({
   CreateShortCut "$SMPROGRAMS\\${escapeNsisStr(shortcutName)}.lnk" "$INSTDIR\\XiaHua.exe" "" "$INSTDIR\\XiaHua.exe" 0
 `;
 
+  // 测试包永远绑定打包时的独立临时目录，不接受 /D 覆写，也不读取真实安装记录。
+  const testDir = path.join(stagingDir, 'isolated install');
+  if (skipShortcutsAndRegistry) {
+    const relative = path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(stagingDir));
+    if (relative.startsWith('..') || path.isAbsolute(relative) || !relative) throw new Error('测试包必须在独立临时目录构建');
+  }
   const onInitBlock = skipShortcutsAndRegistry
     ? `
 Function .onInit
+  StrCpy $INSTDIR "${escapeNsisStr(testDir)}"
+  SetSilent silent
 FunctionEnd
 `
     : `
 Function .onInit
+  ; NSIS 不接受带引号的 /D 参数，不能静默回退到默认的真实安装目录。
+  \${StrStr} $1 $CMDLINE '"/D='
+  \${StrStr} $2 $CMDLINE '/D="'
+  \${If} $1 != ""
+  \${OrIf} $2 != ""
+    MessageBox MB_OK|MB_ICONSTOP "安装路径参数无效，请在安装向导中选择目录。" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  \${EndIf}
   ; 若用户未通过 /D= 指定目录，且存在旧版安装记录，则默认沿用旧版目录实现原地覆盖升级
   StrCmp $INSTDIR "" 0 +2
     StrCpy $INSTDIR "$LOCALAPPDATA\\Programs\\${escapeNsisStr(productName)}"
@@ -184,10 +205,12 @@ Unicode true
 !include "MUI2.nsh"
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
+!include "StrFunc.nsh"
+${skipShortcutsAndRegistry ? '' : '${StrStr}'}
 
 Name "${escapeNsisStr(productName)} ${escapeNsisStr(version)}"
 OutFile "${escapeNsisStr(outputExe)}"
-InstallDir "$LOCALAPPDATA\\Programs\\${escapeNsisStr(productName)}"
+InstallDir "${skipShortcutsAndRegistry ? escapeNsisStr(testDir) : '$LOCALAPPDATA\\Programs\\' + escapeNsisStr(productName)}"
 RequestExecutionLevel user
 ; 内部载荷已是固实 LZMA2，关闭 NSIS 外层二次压缩以实现瞬间写入临时单文件
 SetCompress off
@@ -217,7 +240,13 @@ VIAddVersionKey "LegalCopyright" "Copyright © 2026 ${escapeNsisStr(publisher)}"
 !insertmacro MUI_LANGUAGE "SimpChinese"
 !insertmacro MUI_LANGUAGE "English"
 
+!define APP_GUID "${skipShortcutsAndRegistry ? 'XiaHua-isolated-test' : escapeNsisStr(uninstallUuid)}"
+!define MANIFEST_HASH "${manifestHash}"
+!define CLEAN_HELPER "${escapeNsisStr(path.join(scriptDir, 'installed-files.cjs'))}"
 Var OldBackupDir
+Var OldHash
+Var Stage
+!include "${escapeNsisStr(path.join(scriptDir, 'safe-install.nsh'))}"
 
 ${onInitBlock}
 
@@ -225,66 +254,36 @@ Section "Install"
   InitPluginsDir
   SetDetailsPrint textonly
 
-  ; 1. 若目标目录已有旧版，先安全结束正在运行的 XiaHua 进程树及独立 CUA 辅助进程，避免文件句柄占用
-  IfFileExists "$INSTDIR\\XiaHua.exe" 0 skipKill
-    DetailPrint "正在关闭正在运行的虾滑进程..."
-    nsExec::ExecToStack 'taskkill /F /IM XiaHua.exe /T'
-    Pop $0
-    Pop $1
-    nsExec::ExecToStack 'taskkill /F /IM dsh-cua-windows.exe /T'
-    Pop $0
-    Pop $1
-    Sleep 350
-  skipKill:
-
-  ; 2. 极速覆盖升级：对旧目录做同盘原子重命名（< 10ms），避免前台阻塞删几万个旧文件
-  StrCpy $OldBackupDir ""
-  IfFileExists "$INSTDIR\\XiaHua.exe" 0 ensureDest
-    DetailPrint "正在快速切换旧版本目录..."
-    StrCpy $0 "$INSTDIR.__xiahua_old"
-    ; 若上次残留有同名前缀目录，先尝试移走或加时间戳后缀
-    IfFileExists "$0\\*.*" 0 tryRename
-      System::Call 'kernel32::GetTickCount() i .r1'
-      StrCpy $0 "$INSTDIR.__xiahua_old_$1"
-    tryRename:
-    ClearErrors
-    Rename "$INSTDIR" "$0"
-    IfErrors ensureDest
-      StrCpy $OldBackupDir "$0"
-
-  ensureDest:
-  CreateDirectory "$INSTDIR"
-  SetOutPath "$INSTDIR"
+  SetOutPath "$PLUGINSDIR"
+  !insertmacro StagePayload
 
   ; 3. 仅释放 64 位 7za.exe 与单个固实压缩包到 $PLUGINSDIR（2 个文件，约 0.4 秒）
   DetailPrint "正在准备高速多线程解压引擎..."
   File "/oname=$PLUGINSDIR\\7za.exe" "${escapeNsisStr(sevenZa)}"
   File "/oname=$PLUGINSDIR\\app-payload.7z" "${escapeNsisStr(payload7z)}"
 
-  ; 4. 核心提速：64 位多线程 7za 一步直接解压到目标 $INSTDIR（-bb0 静默零 UI 刷屏，零 Temp 二次复制）
+  ; 4. 先在目标卷验证解压，旧版继续可用，切换失败时可原地恢复。
   DetailPrint "正在高速多线程解压安装 XiaHua ${escapeNsisStr(version)}..."
-  nsExec::ExecToStack '"$PLUGINSDIR\\7za.exe" x -y -bb0 -mmt=on "$PLUGINSDIR\\app-payload.7z" -o"$INSTDIR"'
+  nsExec::ExecToStack '"$PLUGINSDIR\\7za.exe" x -y -bb0 -mmt=on "$PLUGINSDIR\\app-payload.7z" -o"$Stage"'
   Pop $0
   Pop $1
   Delete "$PLUGINSDIR\\app-payload.7z"
 
-  \${If} $0 != 0
-    ; 异常回滚：若提取失败且有旧版备份，自动恢复旧版
-    \${If} $OldBackupDir != ""
-      RMDir /r "$INSTDIR"
-      Rename "$OldBackupDir" "$INSTDIR"
-    \${EndIf}
-    MessageBox MB_OK|MB_ICONSTOP "解压安装失败（7za 退出码: $0）。请确认磁盘空间充足且未有程序锁定安装目录后重试。"
-    Abort
-  \${EndIf}
+  !insertmacro SwitchVersion
 
   DetailPrint "正在完成安装配置与快捷方式..."
   ${regAndShortcutsBlock}
 
-  ; 5. 后台无窗静默清理旧版目录（零控制台闪烁，用户立刻进入完成页无需干等）
   \${If} $OldBackupDir != ""
-    StrCpy $R9 '/c ping 127.0.0.1 -n 2 >nul & rmdir /s /q "$OldBackupDir"'
-    System::Call 'shell32::ShellExecuteW(p 0, w "open", w "cmd.exe", w R9, p 0, i 0)'
+    DetailPrint "正在核对旧版安装文件..."
+    CopyFiles /SILENT "$INSTDIR\\resources\\runtime\\node.exe" "$PLUGINSDIR"
+    !insertmacro CleanOwned "$OldBackupDir" "$OldHash"
+    \${If} $0 == 0
+      Delete "$OldBackupDir\\Uninstall ${escapeNsisStr(productName)}.exe"
+      RMDir "$OldBackupDir"
+    \${EndIf}
+    IfFileExists "$OldBackupDir\\*.*" 0 +2
+      DetailPrint "未匹配的旧文件已保留在 $OldBackupDir"
   \${EndIf}
 
   DetailPrint "安装完成！"
@@ -292,14 +291,17 @@ SectionEnd
 
 Section "Uninstall"
   SetDetailsPrint textonly
-  DetailPrint "正在关闭虾滑进程..."
-  nsExec::ExecToStack 'taskkill /F /IM XiaHua.exe /T'
-  Pop $0
-  Pop $1
-  nsExec::ExecToStack 'taskkill /F /IM dsh-cua-windows.exe /T'
-  Pop $0
-  Pop $1
-  Sleep 300
+  InitPluginsDir
+  SetOutPath "$PLUGINSDIR"
+  !insertmacro VerifyInstalled
+  CopyFiles /SILENT "$INSTDIR\\resources\\runtime\\node.exe" "$PLUGINSDIR"
+  DetailPrint "正在核对安装清单..."
+  !insertmacro CleanOwned "$INSTDIR" "\${MANIFEST_HASH}"
+  \${If} $0 != 0
+    MessageBox MB_OK|MB_ICONSTOP "安装清单校验失败或文件被占用，已停止卸载。" /SD IDOK
+    SetErrorLevel 2
+    Abort
+  \${EndIf}
 
   DetailPrint "正在移除快捷方式与注册表项..."
   Delete "$DESKTOP\\${escapeNsisStr(shortcutName)}.lnk"
@@ -309,7 +311,8 @@ Section "Uninstall"
 
   ; 严格保留 %APPDATA%\\XiaHua 用户数据，仅删除安装目录程序文件
   DetailPrint "正在移除安装目录文件..."
-  RMDir /r "$INSTDIR"
+  Delete "$INSTDIR\\Uninstall ${escapeNsisStr(productName)}.exe"
+  RMDir "$INSTDIR"
 SectionEnd
 `;
 

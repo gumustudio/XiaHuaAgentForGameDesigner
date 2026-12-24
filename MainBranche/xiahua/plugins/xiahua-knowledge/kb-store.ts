@@ -13,9 +13,10 @@
  */
 import {
   cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync,
-  renameSync, rmSync, statSync, writeFileSync,
+  renameSync, rmdirSync, statSync, unlinkSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, extname, join, posix as posixPath, relative, resolve, sep } from 'node:path'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { ensureXiaHuaDataDirs, resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 import { KnowledgeChunkIndex, type SearchHit } from './chunker.ts'
@@ -39,7 +40,7 @@ export interface KnowledgeStateFile {
   version: 1
   disabledFolders: string[]
   disabledDocs: string[]
-  projectReadonly: boolean
+  writableProjects: string[]
   updatedAt: string
 }
 
@@ -109,6 +110,7 @@ export interface KnowledgeSnapshot {
     knowledgeFolder: string
     knowledgeExists: boolean
     projectReadonly: boolean
+    mountId: string
   }
   indexDoc: KnowledgeIndexMeta
   scopes: {
@@ -247,7 +249,7 @@ export class XiaHuaKnowledgeStore {
             disabledDocs: Array.isArray(parsed.disabledDocs)
               ? [...new Set(parsed.disabledDocs.map((s: unknown) => String(s || '').trim()).filter(Boolean))]
               : [],
-            projectReadonly: Boolean(parsed.projectReadonly),
+            writableProjects: Array.isArray(parsed.writableProjects) ? parsed.writableProjects : [],
             updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : new Date().toISOString(),
           }
         }
@@ -259,7 +261,7 @@ export class XiaHuaKnowledgeStore {
       version: 1,
       disabledFolders: [],
       disabledDocs: [],
-      projectReadonly: false,
+      writableProjects: [],
       updatedAt: new Date().toISOString(),
     }
   }
@@ -275,12 +277,15 @@ export class XiaHuaKnowledgeStore {
   private getActiveProjectInfo() {
     const prof = this.profileResolver.getActiveProfile()
     const knowledgeFolder = typeof prof?.knowledgeFolder === 'string' ? prof.knowledgeFolder.trim() : ''
+    // 旧版写权限是全局开关，不能继承到所有分支。按项目与挂载路径分别授权。
+    const mountId = createHash('sha256').update(JSON.stringify([prof?.id, knowledgeFolder])).digest('hex')
     return {
+      mountId,
       id: prof?.id || 'default',
       name: prof?.name || '默认环境',
       knowledgeFolder,
       knowledgeExists: dirExists(knowledgeFolder),
-      projectReadonly: this.state.projectReadonly,
+      projectReadonly: !this.state.writableProjects.includes(mountId),
     }
   }
 
@@ -295,7 +300,7 @@ export class XiaHuaKnowledgeStore {
     return {
       rootDir: proj.knowledgeFolder,
       exists: proj.knowledgeExists,
-      readonly: this.state.projectReadonly,
+      readonly: proj.projectReadonly,
     }
   }
 
@@ -769,6 +774,7 @@ export class XiaHuaKnowledgeStore {
       docTitle: string
       mtimeMs: number
       size: number
+      source: string
       readContent: () => string
     }> = [
       {
@@ -777,6 +783,7 @@ export class XiaHuaKnowledgeStore {
         docTitle: '总入口文档 (INDEX.md)',
         mtimeMs: indexDoc.mtimeMs,
         size: indexDoc.byteCount,
+        source: this.indexFilePath,
         readContent: () => indexDoc.content,
       },
       ...allEnabledDocs.map((d) => ({
@@ -785,6 +792,7 @@ export class XiaHuaKnowledgeStore {
         docTitle: d.title,
         mtimeMs: d.mtimeMs,
         size: d.size,
+        source: d.absPath,
         readContent: () => readFileSync(d.absPath, 'utf8'),
       })),
     ]
@@ -825,16 +833,26 @@ export class XiaHuaKnowledgeStore {
     }
 
     const relPath = relRaw ? cleanRelPath(relRaw) : ''
-    if (scopeRaw === 'personal' && (relPath === 'cache' || relPath.startsWith('cache/'))) {
-      throw new Error('`cache` 为系统内部索引缓存保留目录，不可用作知识库文档路径')
+    if (scopeRaw === 'personal' && /^(?:cache(?:\/|$)|index\.md$)/i.test(relPath)) {
+      throw new Error('cache 和 INDEX.md 是个人知识库保留路径')
     }
     const absPath = assertSafeChildPath(info.rootDir, relPath ? join(info.rootDir, relPath) : info.rootDir)
     return { scope: scopeRaw, relPath, rootDir: info.rootDir, absPath }
   }
 
+  assertMount(id: string): void {
+    if (this.getActiveProjectInfo().mountId !== id) throw new Error('项目分支或挂载目录已变化，请刷新后重试')
+  }
+
+  private revision(file: string, project: boolean, bytes = readFileSync(file)): string {
+    const mount = project ? this.getActiveProjectInfo().mountId : ''
+    return createHash('sha256').update(JSON.stringify([mount, file])).update(bytes).digest('hex')
+  }
+
   readDocumentForUi(vpath: string) {
     const doc = this.resolveDocument(vpath, false)
-    const raw = normalizeLineEndings(readFileSync(doc.absPath, 'utf8'))
+    const bytes = readFileSync(doc.absPath)
+    const raw = normalizeLineEndings(bytes.toString('utf8'))
     const meta = extractDocMeta(raw, basename(doc.absPath))
     const headings = parseMarkdownOutline(raw, 3)
     const allDocs = this.getAllDocsFlat()
@@ -853,6 +871,8 @@ export class XiaHuaKnowledgeStore {
       readonly: doc.readonly,
       enabled: doc.enabled,
       content: raw,
+      revision: this.revision(doc.absPath, doc.scope === 'project', bytes),
+      mountId: doc.scope === 'project' ? this.getActiveProjectInfo().mountId : '',
       lineCount: meta.lineCount,
       charCount: meta.charCount,
       byteCount: meta.byteCount,
@@ -866,25 +886,27 @@ export class XiaHuaKnowledgeStore {
     }
   }
 
-  saveDocument(vpath: string, content: string) {
-    const cleanContent = normalizeLineEndings(String(content ?? ''))
-    if (String(vpath || '').trim().toLowerCase() === 'index.md') {
-      this.ensureInitialized()
-      const tmp = `${this.indexFilePath}.${process.pid}.tmp`
-      writeFileSync(tmp, cleanContent, 'utf8')
-      renameSync(tmp, this.indexFilePath)
-      return this.readDocumentForUi('INDEX.md')
+  saveDocument(vpath: string, content: string, revision: string) {
+    const isIndex = vpath.toLowerCase() === 'index.md'
+    const target = isIndex
+      ? { scope: 'index', absPath: this.indexFilePath, relPath: 'INDEX.md' }
+      : this.parseWritableTarget(vpath)
+    if (!target.relPath || !DOC_EXT_RE.test(target.relPath)) throw new Error('文档格式不受支持')
+    const validate = () => {
+      if (!revision || !existsSync(target.absPath) || revision !== this.revision(target.absPath, target.scope === 'project')) {
+        throw new Error('文档或分支已变化，未覆盖磁盘文件。请保留草稿并重新读取。')
+      }
     }
-
-    const target = this.parseWritableTarget(vpath)
-    if (!target.relPath || !DOC_EXT_RE.test(target.relPath)) {
-      throw new Error('知识库文档必须以 .md / .markdown / .txt 结尾')
+    validate()
+    const tmp = target.absPath + '.' + process.pid + '.tmp'
+    try {
+      writeFileSync(tmp, normalizeLineEndings(String(content ?? '')), 'utf8')
+      validate()
+      renameSync(tmp, target.absPath)
+    } finally {
+      if (existsSync(tmp)) unlinkSync(tmp)
     }
-    mkdirSync(dirname(target.absPath), { recursive: true })
-    const tmp = `${target.absPath}.${process.pid}.tmp`
-    writeFileSync(tmp, cleanContent, 'utf8')
-    renameSync(tmp, target.absPath)
-    return this.readDocumentForUi(`${target.scope}/${target.relPath}`)
+    return this.readDocumentForUi(vpath)
   }
 
   createFolder(parentVpath: string, folderName: string) {
@@ -916,7 +938,7 @@ export class XiaHuaKnowledgeStore {
     const body = typeof initialContent === 'string'
       ? normalizeLineEndings(initialContent)
       : `# ${title}\n\n## 背景与目标\n\n在此补充本篇分支文档的规范、公式或设计要点。\n`
-    writeFileSync(target.absPath, body, 'utf8')
+    writeFileSync(target.absPath, body, { encoding: 'utf8', flag: 'wx' })
     return this.readDocumentForUi(`${target.scope}/${target.relPath}`)
   }
 
@@ -948,10 +970,11 @@ export class XiaHuaKnowledgeStore {
     mkdirSync(dirname(dst.absPath), { recursive: true })
     try {
       renameSync(src.absPath, dst.absPath)
-    } catch {
+    } catch (err: any) {
+      if (err?.code !== 'EXDEV' || !isFile) throw new Error('无法安全移动该目录或文件，请检查目标位置')
       // Cross-drive move fallback (e.g. personal <-> project)
-      cpSync(src.absPath, dst.absPath, { recursive: true })
-      rmSync(src.absPath, { recursive: true, force: true })
+      cpSync(src.absPath, dst.absPath, { force: false, errorOnExist: true })
+      unlinkSync(src.absPath)
     }
 
     // 同步迁移启停状态键
@@ -973,6 +996,9 @@ export class XiaHuaKnowledgeStore {
     if (vpath === 'INDEX.md') {
       throw new Error('总入口文档 INDEX.md 不可删除')
     }
+    if (vpath.startsWith('project/') && this.getActiveProjectInfo().projectReadonly) {
+      return { deleted: '', error: '项目挂载目录只读' }
+    }
     const target = this.parseWritableTarget(vpath)
     if (!target.relPath) {
       throw new Error('不能删除知识库根目录')
@@ -985,7 +1011,28 @@ export class XiaHuaKnowledgeStore {
     if (lst.isSymbolicLink()) {
       throw new Error('拒绝删除符号链接')
     }
-    rmSync(target.absPath, { recursive: true, force: true })
+    // 只删除用户在树中能看到的文档。先完整核对，再逐个移除，避免误删隐藏资产或刚出现的新文件。
+    const visible = new Set(this.getAllDocsFlat().map(doc => doc.absPath))
+    const files: string[] = []
+    const dirs: string[] = []
+    const collect = (file: string, depth: number): boolean => {
+      const stat = lstatSync(file)
+      if (stat.isSymbolicLink() || depth > MAX_SCAN_DEPTH + 1 || basename(file).startsWith('.')) return false
+      if (stat.isFile()) {
+        if (!visible.has(file)) return false
+        files.push(file)
+        return true
+      }
+      if (!stat.isDirectory() || IGNORED_DIRS.has(basename(file))) return false
+      for (const item of readdirSync(file)) {
+        if (!collect(join(file, item), depth + 1)) return false
+      }
+      dirs.push(file)
+      return true
+    }
+    if (!collect(target.absPath, 0)) return { deleted: '', error: '存在未展示的文件或目录，已取消删除。请在资源管理器中核对。' }
+    for (const file of files) unlinkSync(file)
+    for (const dir of dirs) rmdirSync(dir)
 
     const fullPrefix = `${target.scope}/${target.relPath}`
     this.state.disabledFolders = this.state.disabledFolders.filter((p) => p !== fullPrefix && !p.startsWith(`${fullPrefix}/`))
@@ -1010,9 +1057,13 @@ export class XiaHuaKnowledgeStore {
   }
 
   setProjectReadonly(readonly: boolean) {
-    this.state.projectReadonly = Boolean(readonly)
+    const { mountId } = this.getActiveProjectInfo()
+    const writable = new Set(this.state.writableProjects)
+    if (readonly) writable.delete(mountId)
+    else writable.add(mountId)
+    this.state.writableProjects = [...writable]
     this.saveState()
-    return { projectReadonly: this.state.projectReadonly }
+    return { projectReadonly: readonly }
   }
 
   /** 批量导入浏览器端选取的 .md / .txt 文件（支持携带嵌套文件夹相对路径） */
@@ -1043,9 +1094,11 @@ export class XiaHuaKnowledgeStore {
       const fullVpath = baseTarget.relPath
         ? `${baseTarget.scope}/${baseTarget.relPath}/${safeRel}`
         : `${baseTarget.scope}/${safeRel}`
+      if (fullVpath.toLowerCase() === 'personal/index.md') { skipped.push(rawRel); continue }
       const dst = this.parseWritableTarget(fullVpath)
+      if (existsSync(dst.absPath)) { skipped.push(rawRel); continue }
       mkdirSync(dirname(dst.absPath), { recursive: true })
-      writeFileSync(dst.absPath, normalizeLineEndings(String(item.content ?? '')), 'utf8')
+      writeFileSync(dst.absPath, normalizeLineEndings(String(item.content ?? '')), { encoding: 'utf8', flag: 'wx' })
       imported.push(`${dst.scope}/${dst.relPath}`)
     }
     return { imported, skipped }
@@ -1087,7 +1140,7 @@ export class XiaHuaKnowledgeStore {
             const fullVpath = `${dstRoot.scope}/${dstRoot.relPath}/${cleanRelPath(nextRel)}`
             const dst = this.parseWritableTarget(fullVpath)
             mkdirSync(dirname(dst.absPath), { recursive: true })
-            writeFileSync(dst.absPath, normalizeLineEndings(readFileSync(srcPath, 'utf8')), 'utf8')
+            writeFileSync(dst.absPath, normalizeLineEndings(readFileSync(srcPath, 'utf8')), { encoding: 'utf8', flag: 'wx' })
             imported.push(`${dst.scope}/${dst.relPath}`)
           } catch {
             skipped += 1
@@ -1108,6 +1161,7 @@ export class XiaHuaKnowledgeStore {
   syncIndexFromTree() {
     const snap = this.getSnapshot()
     const current = snap.indexDoc.content
+    const revision = this.revision(this.indexFilePath, false)
 
     const buildScopeBlock = (root: KnowledgeFolderNode, heading: string, compact: boolean): string[] => {
       if (!root.enabled || root.enabledDocCount === 0) return []
@@ -1170,7 +1224,7 @@ export class XiaHuaKnowledgeStore {
       nextContent = mergeIntoIndex(renderBlock(true))
     }
 
-    return this.saveDocument('INDEX.md', nextContent)
+    return this.saveDocument('INDEX.md', nextContent, revision)
   }
 
   resolveOsFolder(scope: string): string {

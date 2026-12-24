@@ -139,7 +139,7 @@ window.__ModuleLoader__.load({
           name: '默认环境',
           knowledgeFolder: '',
           knowledgeExists: false,
-          projectReadonly: false,
+          projectReadonly: true,
         },
         indexDoc: null,
         scopes: null,
@@ -187,7 +187,7 @@ window.__ModuleLoader__.load({
       const mutate = async (subPath, payload) => {
         const data = await apiRequest(subPath, {
           method: 'POST',
-          body: JSON.stringify(payload || {}),
+          body: JSON.stringify({ mountId: state.activeProfile?.mountId, ...payload }),
         })
         if (data.snapshot) applySnapshot(data.snapshot)
         return data
@@ -880,6 +880,7 @@ window.__ModuleLoader__.load({
       const previewScrollRef = useRef(null)
       const editorRef = useRef(null)
       const toastTimerRef = useRef(null)
+      const requestRef = useRef(0)
       const selectedPathRef = useRef(selectedPath)
       selectedPathRef.current = selectedPath
 
@@ -891,19 +892,23 @@ window.__ModuleLoader__.load({
 
       const fetchDoc = useCallback(async (vpath, options = {}) => {
         const target = vpath || 'INDEX.md'
+        const sequence = ++requestRef.current
         setDocLoading(true)
         try {
           const loaded = await store.loadDoc(target)
+          if (sequence !== requestRef.current) return
           setDoc(loaded)
           setDraft(loaded.content || '')
           setSelectedPath(loaded.vpath)
           if (options.forceMode) setMode(options.forceMode)
           else if (loaded.readonly && mode === 'edit') setMode('preview')
         } catch (err) {
+          if (sequence !== requestRef.current) return
           if (target !== 'INDEX.md') {
             showToast('err', err instanceof Error ? err.message : String(err))
             try {
               const fallback = await store.loadDoc('INDEX.md')
+              if (sequence !== requestRef.current) return
               setDoc(fallback)
               setDraft(fallback.content || '')
               setSelectedPath('INDEX.md')
@@ -912,7 +917,7 @@ window.__ModuleLoader__.load({
             showToast('err', err instanceof Error ? err.message : String(err))
           }
         } finally {
-          setDocLoading(false)
+          if (sequence === requestRef.current) setDocLoading(false)
         }
       }, [store, mode, showToast])
 
@@ -927,7 +932,9 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!controllerRef) return
         controllerRef.current = {
-          selectDoc: (vpath, opts) => fetchDoc(vpath, opts),
+          hasUnsaved: () => saving || isDirty,
+          editStatus: () => ({ dirty: isDirty, saving }),
+          selectDoc: (vpath, opts) => !isDirty && !saving && fetchDoc(vpath, opts),
           setMode: (nextMode) => setMode(nextMode === 'edit' ? 'edit' : 'preview'),
           syncIndex: () => handleSyncIndex(),
         }
@@ -966,14 +973,27 @@ window.__ModuleLoader__.load({
 
       const isDirty = Boolean(doc && !doc.readonly && draft !== doc.content)
 
+      // 分支消息只更新目录。旧稿仍绑定原分支，不能带着相同虚拟路径落到新目录。
+      const mountChanged = doc?.scope === 'project' && doc.mountId !== snap.activeProfile?.mountId
+      useEffect(() => {
+        setModal(null)
+        if (mountChanged && !isDirty && !saving) void fetchDoc('INDEX.md')
+      }, [snap.activeProfile?.mountId, mountChanged, isDirty, saving, fetchDoc])
+
       const handleSave = useCallback(async () => {
+        if (mountChanged) {
+          showToast('err', '项目已切换，请切回原分支保存当前草稿')
+          return
+        }
         if (!doc || doc.readonly || saving) return
         setSaving(true)
         try {
-          const res = await store.mutate('doc/save', { path: doc.vpath, content: draft })
+          const res = await store.mutate('doc/save', {
+            path: doc.vpath, content: draft, revision: doc.revision, mountId: doc.mountId,
+          })
           if (res.doc) {
             setDoc(res.doc)
-            setDraft(res.doc.content || '')
+            setDraft(prev => prev === draft ? (res.doc.content || '') : prev)
           }
           showToast('ok', doc.isIndex ? '已保存总入口 INDEX.md（第 0 层即时生效）' : '已保存并更新索引')
         } catch (err) {
@@ -981,7 +1001,7 @@ window.__ModuleLoader__.load({
         } finally {
           setSaving(false)
         }
-      }, [doc, draft, saving, store, showToast])
+      }, [doc, draft, saving, store, showToast, mountChanged])
 
       // Ctrl+S 快捷键保存
       useEffect(() => {
@@ -998,12 +1018,12 @@ window.__ModuleLoader__.load({
       }, [mode, doc, handleSave])
 
       const handleSelectDoc = useCallback((vpath) => {
-        if (vpath === selectedPath && doc) return
+        if (saving || (vpath === selectedPath && doc && !mountChanged)) return
         if (isDirty && !window.confirm('当前文档有未保存修改，确定切换并放弃未保存更改吗？')) {
           return
         }
         void fetchDoc(vpath)
-      }, [selectedPath, doc, isDirty, fetchDoc])
+      }, [selectedPath, doc, isDirty, fetchDoc, saving, mountChanged])
 
       const handleToggleExpand = useCallback((folderVpath) => {
         setExpanded((prev) => {
@@ -1037,6 +1057,7 @@ window.__ModuleLoader__.load({
       }, [store, doc, showToast])
 
       const handleSyncIndex = useCallback(async () => {
+        if (isDirty || saving) return showToast('err', '请先保存当前文档')
         if (syncingIndex) return
         setSyncingIndex(true)
         try {
@@ -1052,9 +1073,10 @@ window.__ModuleLoader__.load({
         } finally {
           setSyncingIndex(false)
         }
-      }, [syncingIndex, store, showToast])
+      }, [syncingIndex, store, showToast, isDirty, saving])
 
       const handleModalConfirm = useCallback(async (payload) => {
+        if (controllerRef.current?.hasUnsaved?.()) return showToast('err', '请先保存当前文档')
         setBusy(true)
         try {
           if (payload.type === 'create-doc') {
@@ -1112,6 +1134,7 @@ window.__ModuleLoader__.load({
       }, [store, doc, fetchDoc, showToast])
 
       const handleImportFilesChange = useCallback(async (e) => {
+        if (controllerRef.current?.hasUnsaved?.()) return showToast('err', '请先保存当前文档')
         const fileList = Array.from(e.target?.files || [])
         if (e.target) e.target.value = ''
         if (fileList.length === 0) return
@@ -1134,9 +1157,9 @@ window.__ModuleLoader__.load({
           const count = res.imported?.length || 0
           if (count > 0) {
             await fetchDoc(res.imported[0])
-            showToast('ok', `已导入 ${count} 篇文档到 ${targetFolder}`)
+            showToast('ok', `已导入 ${count} 篇，跳过 ${res.skipped?.length || 0} 篇`)
           } else {
-            showToast('err', '未找到可导入的 .md / .markdown / .txt 文档')
+            showToast('err', '文件已存在或格式不支持，未覆盖原文档')
           }
         } catch (err) {
           showToast('err', err instanceof Error ? err.message : String(err))
@@ -1146,6 +1169,7 @@ window.__ModuleLoader__.load({
       }, [selectedPath, store, fetchDoc, showToast])
 
       const handleImportFolder = useCallback(async () => {
+        if (controllerRef.current?.hasUnsaved?.()) return showToast('err', '请先保存当前文档')
         setMenuOpen(false)
         setBusy(true)
         try {
@@ -1154,9 +1178,9 @@ window.__ModuleLoader__.load({
           const count = res.imported?.length || 0
           if (count > 0) {
             await fetchDoc(res.imported[0])
-            showToast('ok', `已导入文件夹，共 ${count} 篇文档`)
+            showToast('ok', `已导入 ${count} 篇，跳过 ${res.skipped || 0} 篇`)
           } else {
-            showToast('err', '所选文件夹中未发现 .md / .txt 文档')
+            showToast('err', '文件已存在或格式不支持，未覆盖原文档')
           }
         } catch (err) {
           showToast('err', err instanceof Error ? err.message : String(err))
@@ -1166,6 +1190,7 @@ window.__ModuleLoader__.load({
       }, [store, fetchDoc, showToast])
 
       const handleMountProject = useCallback(async (payload) => {
+        if (controllerRef.current?.hasUnsaved?.()) return showToast('err', '请先保存当前文档')
         setBusy(true)
         try {
           const res = await store.mutate('project-mount', payload)
@@ -1935,6 +1960,7 @@ window.__ModuleLoader__.load({
 
       ctx.effect(() => {
         const bridge = {
+          editStatus: () => controllerRef.current?.editStatus?.(),
           openPanel() {
             ctx.layout.selectPanel(PANEL_ID)
             return { ok: true, panelId: PANEL_ID }

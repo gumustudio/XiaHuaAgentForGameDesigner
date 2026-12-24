@@ -19,7 +19,9 @@ import {
   SUPPORTED_EDIT_EXTS,
 } from './spreadsheet-loader.ts'
 
-const INDEX_VERSION = 1
+import { fileRevision, assertFileRevision } from '../../scripts/table-concurrency.ts'
+
+const INDEX_VERSION = 2
 const MAX_INDEX_FILES = 1500
 const MAX_WALK_DEPTH = 10
 const EXCLUDED_DIRS = new Set([
@@ -47,6 +49,8 @@ export interface IndexedFileRecord {
   readonly ext: string
   readonly mtimeMs: number
   readonly size: number
+  readonly revision: string
+  readonly ctimeMs: number
   readonly sheets: readonly IndexedSheetRecord[]
 }
 
@@ -140,7 +144,13 @@ export class CrossTableIndexEngine {
   private readonly tablesCacheDir: string
   private readonly byFolder = new Map<string, InMemoryInvertedIndex>()
   /** 按会话（SessionId）隔离记录 AI 最近一次通过查表/检视看到的磁盘 mtimeMs，杜绝跨会话基线污染与无基线盲改 */
-  private readonly observedBaselinesBySession = new Map<string, Map<string, number>>()
+  private readonly observedBaselinesBySession = new Map<string, Map<string, {
+    mtimeMs: number; revision: string; sheet?: string
+  }>>()
+
+  clearBaselines(): void {
+    this.observedBaselinesBySession.clear()
+  }
 
   constructor(tablesCacheDir: string) {
     this.tablesCacheDir = tablesCacheDir
@@ -151,7 +161,7 @@ export class CrossTableIndexEngine {
     return clean || '__default__'
   }
 
-  recordObservedBaseline(absPath: string, mtimeMs: number, sessionId?: string): void {
+  recordObservedBaseline(absPath: string, mtimeMs: number, sessionId?: string, sheet?: string, revision = fileRevision(absPath)): void {
     if (!absPath || !Number.isFinite(mtimeMs) || mtimeMs <= 0) return
     const scope = this.normalizeSessionScope(sessionId)
     let bucket = this.observedBaselinesBySession.get(scope)
@@ -166,10 +176,10 @@ export class CrossTableIndexEngine {
         }
       }
     }
-    bucket.set(normalizePathKey(absPath), mtimeMs)
+    bucket.set(normalizePathKey(absPath), { mtimeMs, revision, sheet })
   }
 
-  getObservedBaseline(absPath: string, sessionId?: string): number | undefined {
+  getObservedBaseline(absPath: string, sessionId?: string) {
     const scope = this.normalizeSessionScope(sessionId)
     return this.observedBaselinesBySession.get(scope)?.get(normalizePathKey(absPath))
   }
@@ -311,7 +321,7 @@ export class CrossTableIndexEngine {
       for (const entry of entries) {
         if (out.length >= MAX_INDEX_FILES) return
         const name = entry.name
-        if (!name || name.startsWith('~$')) continue
+        if (!name || name.startsWith('~$') || name.startsWith('.')) continue
         if (entry.isDirectory()) {
           if (name.startsWith('.') || EXCLUDED_DIRS.has(name)) continue
           walk(join(dir, name), depth + 1)
@@ -344,7 +354,9 @@ export class CrossTableIndexEngine {
     meta: { absPath: string; relPath: string; fileName: string; ext: string; mtimeMs: number; size: number },
     ignoredKeywords: readonly string[],
   ): Promise<IndexedFileRecord> {
+    const revision = fileRevision(meta.absPath)
     const parsedSheets = await readTableMatrices(meta.absPath)
+    assertFileRevision(meta.absPath, revision)
     const sheets: IndexedSheetRecord[] = []
 
     for (const ps of parsedSheets) {
@@ -374,6 +386,8 @@ export class CrossTableIndexEngine {
     }
 
     return {
+      revision,
+      ctimeMs: statSync(meta.absPath).ctimeMs,
       absPath: meta.absPath,
       relPath: meta.relPath,
       fileName: meta.fileName,
@@ -402,8 +416,14 @@ export class CrossTableIndexEngine {
       const key = normalizePathKey(meta.absPath)
       aliveKeys.add(key)
       const prev = store.files.get(key)
-      if (!prev || prev.mtimeMs !== meta.mtimeMs || prev.size !== meta.size) {
+      if (!prev || prev.mtimeMs !== meta.mtimeMs || prev.size !== meta.size || prev.ctimeMs !== statSync(meta.absPath).ctimeMs) {
         toParse.push(meta)
+      } else if (prev.sheets.some(s => s.ignored !== isIgnoredSheet(s.schema.sheetName, ignoredKeywords))) {
+        // 设置变化不一定伴随文件变化。同步更新检索和默认工作表选择。
+        store.files.set(key, { ...prev, sheets: prev.sheets.map(s => ({
+          ...s, ignored: isIgnoredSheet(s.schema.sheetName, ignoredKeywords),
+        })) })
+        changed = true
       }
     }
 
@@ -421,12 +441,17 @@ export class CrossTableIndexEngine {
       const results = await Promise.allSettled(
         batch.map((meta) => this.indexSingleFile(meta, ignoredKeywords)),
       )
-      for (const r of results) {
+      for (const [offset, r] of results.entries()) {
         if (r.status === 'fulfilled') {
           const rec = r.value
           store.files.set(normalizePathKey(rec.absPath), rec)
           changed = true
           reindexedCount += 1
+        } else {
+          const failed = batch[offset]
+          store.files.delete(normalizePathKey(failed.absPath))
+          changed = true
+          console.warn('[xiahua-tables] 解析失败，已剔除旧索引', failed.relPath, r.reason?.message)
         }
       }
     }
@@ -449,13 +474,13 @@ export class CrossTableIndexEngine {
     const normRef = ref.replace(/\\/g, '/').toLowerCase()
     const all = [...store.files.values()]
 
-    // 1. 精确匹配 absPath / relPath / fileName / 去扩展名
-    const exact =
-      all.find((f) => normalizePathKey(f.absPath) === normalizePathKey(ref))
-      ?? all.find((f) => f.relPath.toLowerCase() === normRef)
-      ?? all.find((f) => f.fileName.toLowerCase() === normRef)
-      ?? all.find((f) => f.fileName.replace(/\.[^.]+$/u, '').toLowerCase() === normRef)
-    if (exact) return exact
+    // 裸文件名不能优先命中根目录同名表。可用 ./Name.xlsx 消歧。
+    const byPath = ref.includes('/') || ref.includes('\\') || resolve(ref) === ref
+    const exact = all.filter(f => byPath
+      ? normalizePathKey(f.absPath) === normalizePathKey(ref) || f.relPath.toLowerCase() === normRef.replace(/^\.\//, '')
+      : f.fileName.toLowerCase() === normRef || f.fileName.replace(/\.[^.]+$/u, '').toLowerCase() === normRef)
+    if (exact.length === 1) return exact[0]
+    if (exact.length > 1) throw new Error('匹配到多张同名表，请指定相对路径：' + exact.map(f => f.relPath).join('、'))
 
     // 2. 子串匹配（唯一命中直接返回，多命中报错让调用方消歧）
     const partials = all.filter(
@@ -490,7 +515,8 @@ export class CrossTableIndexEngine {
 
     // 按当前会话记录命中文件的乐观基线 mtimeMs
     for (const h of [...primaryHits, ...referenceHits]) {
-      this.recordObservedBaseline(h.absPath, h.fileMtimeMs, options.sessionId)
+      const file = store.files.get(normalizePathKey(h.absPath))
+      if (file) this.recordObservedBaseline(h.absPath, h.fileMtimeMs, options.sessionId, h.sheet, file.revision)
     }
 
     const seenKeys = new Set<string>(
@@ -533,7 +559,7 @@ export class CrossTableIndexEngine {
             summary: rowRec.summary,
             fileMtimeMs: file.mtimeMs,
           })
-          this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
+          this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId, sheet.schema.sheetName, file.revision)
           if (keywordHits.length >= maxHits) break outer
         }
       }
@@ -560,7 +586,6 @@ export class CrossTableIndexEngine {
     const startedAt = performance.now()
     const { store } = await this.ensureSynced(folder, options.ignoredKeywords ?? [])
     const file = this.resolveTableFile(store, tableRef)
-    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
 
     const targetSheets = options.sheet
       ? file.sheets.filter((s) => s.schema.sheetName.toLowerCase() === options.sheet!.trim().toLowerCase())
@@ -571,6 +596,8 @@ export class CrossTableIndexEngine {
       throw new Error(`表格「${file.fileName}」中未找到 Sheet「${options.sheet}」。可用 Sheet：${available}`)
     }
 
+    assertFileRevision(file.absPath, file.revision)
+    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId, options.sheet, file.revision)
     return {
       fileName: file.fileName,
       relPath: file.relPath,
@@ -614,7 +641,6 @@ export class CrossTableIndexEngine {
     const startedAt = performance.now()
     const { store } = await this.ensureSynced(folder, options.ignoredKeywords ?? [])
     const file = this.resolveTableFile(store, tableRef)
-    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId)
 
     let targetSheet: IndexedSheetRecord | undefined
     if (options.sheet) {
@@ -675,6 +701,8 @@ export class CrossTableIndexEngine {
     const offset = Math.max(0, Number(options.offset || 0))
     const limit = Math.max(1, Math.min(50, Number(options.limit || 20)))
     const page = matched.slice(offset, offset + limit)
+    assertFileRevision(file.absPath, file.revision)
+    this.recordObservedBaseline(file.absPath, file.mtimeMs, options.sessionId, targetSheet.schema.sheetName, file.revision)
 
     return {
       fileName: file.fileName,

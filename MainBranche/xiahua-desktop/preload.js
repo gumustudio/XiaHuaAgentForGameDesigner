@@ -69,6 +69,7 @@ contextBridge.exposeInMainWorld('xiahuaAPI', {
   browser: {
     syncState: (snapshot) => ipcRenderer.send('xiahua:browser:sync-state', snapshot),
     replyCommand: (payload) => ipcRenderer.send('xiahua:browser:command-reply', payload),
+    resumeAi: () => ipcRenderer.send('xiahua:browser:resume-ai'),
     humanTakeover: () => ipcRenderer.send('xiahua:browser:human-takeover'),
     onCommand: (callback) => {
       const listener = (_event, cmd) => callback(cmd);

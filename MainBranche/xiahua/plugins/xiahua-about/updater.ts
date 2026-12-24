@@ -8,10 +8,11 @@
  * 4. 流式下载安装包到 `$DSH_HOME/updates/<tag>/`（`.part` 临时文件写入 + SHA-256 校验 + 原子重命名），支持实时进度推送与取消；
  * 5. URL 域名与协议白名单校验（仅放行 GitHub 官方 Release 域名或测试镜像），安装器路径防穿越校验，不修改任何上游源码。
  */
+import { pipeline } from 'node:stream/promises'
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import {
-  createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  openSync, readSync, closeSync, createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -51,6 +52,7 @@ export type DownloadStatus =
   | 'error'
 
 export interface ReleaseAssetInfo {
+  digest?: string
   name: string
   size: number
   downloadUrl: string
@@ -76,6 +78,7 @@ export interface DownloadedInstallerInfo {
   filePath: string
   size: number
   sha256: string
+  verified?: boolean
   downloadedAt: string
 }
 
@@ -192,7 +195,7 @@ export function collectAppRuntimeInfo(dataDir = resolveDataDir()): AppRuntimeInf
 
   const appVersion = stripVersionPrefix(process.env.XIAHUA_APP_VERSION)
     || readPackageJsonField(desktopPkg, (p) => p?.version)
-    || '1.2.3'
+    || '1.2.4'
   const electronVersion = stripVersionPrefix(process.env.XIAHUA_ELECTRON_VERSION)
     || stripVersionPrefix(
       readPackageJsonField(desktopPkg, (p) => p?.devDependencies?.electron || p?.dependencies?.electron),
@@ -412,6 +415,7 @@ function mapGitHubRelease(raw: any): RemoteReleaseInfo | null {
       name: cleanString(a?.name),
       size: Number(a?.size) || 0,
       downloadUrl: cleanString(a?.browser_download_url),
+      digest: cleanString(a?.digest),
       contentType: cleanString(a?.content_type) || 'application/octet-stream',
     }))
     .filter((a: ReleaseAssetInfo) => Boolean(a.name) && isAllowedDownloadUrl(a.downloadUrl))
@@ -427,6 +431,32 @@ function mapGitHubRelease(raw: any): RemoteReleaseInfo | null {
     recommendedAsset: pickRecommendedAsset(assets),
     assets,
   }
+}
+
+// 使用发布方的摘要核对完整性。旧版 API 缺少 digest 时读取同名校验文件。
+async function expectedDigest(release: RemoteReleaseInfo, asset: ReleaseAssetInfo, signal: AbortSignal) {
+  const supplied = /^sha256:([a-f0-9]{64})$/i.exec(asset.digest || '')
+  if (supplied) return supplied[1].toLowerCase()
+  const sidecar = release.assets.find(a => a.name === asset.name + '.sha256')
+  if (sidecar && isAllowedDownloadUrl(sidecar.downloadUrl) && sidecar.size > 0 && sidecar.size <= 4096) {
+    const res = await fetch(sidecar.downloadUrl, { signal })
+    if (res.ok) {
+      const [hash, name] = (await res.text()).trim().split(/\s+\*?/, 2)
+      if (/^[a-f0-9]{64}$/i.test(hash) && (!name || name === asset.name)) return hash.toLowerCase()
+    }
+  }
+  throw new Error('发布文件缺少可用的 SHA-256 校验值，请重新检查更新')
+}
+
+function hashInstaller(file: string): string {
+  const fd = openSync(file, 'r')
+  try {
+    const hash = createHash('sha256')
+    const chunk = Buffer.allocUnsafe(1024 * 1024)
+    let count
+    while ((count = readSync(fd, chunk, 0, chunk.length, null)) > 0) hash.update(chunk.subarray(0, count))
+    return hash.digest('hex')
+  } finally { closeSync(fd) }
 }
 
 function openExternalViaOs(target: string): void {
@@ -537,6 +567,7 @@ export class XiaHuaUpdaterService {
       const raw = JSON.parse(readFileSync(this.statePath, 'utf8'))
       const hours = Number(raw?.checkIntervalHours)
       const downloaded = raw?.downloadedFile && typeof raw.downloadedFile === 'object'
+        && raw.downloadedFile.verified === true
         && typeof raw.downloadedFile.filePath === 'string' && existsSync(raw.downloadedFile.filePath)
         ? raw.downloadedFile
         : null
@@ -820,6 +851,7 @@ export class XiaHuaUpdaterService {
     let lastEmitAt = 0
 
     try {
+      const expected = await expectedDigest(release, asset, abortController.signal)
       const res = await fetch(asset.downloadUrl, {
         headers: { 'User-Agent': `XiaHuaForGameDesigner/${this.runtimeInfo.appVersion}` },
         redirect: 'follow',
@@ -830,64 +862,49 @@ export class XiaHuaUpdaterService {
       }
 
       const headerLen = Number(res.headers.get('content-length')) || 0
-      const totalBytes = headerLen > 0 ? headerLen : (asset.size || 0)
+      const totalBytes = asset.size
+      if (!Number.isSafeInteger(totalBytes) || totalBytes <= 0 || (headerLen && headerLen !== totalBytes)) {
+        await res.body.cancel()
+        throw new Error('安装包大小与发布信息不符')
+      }
       this.downloadProgress.totalBytes = totalBytes
 
       const hash = createHash('sha256')
-      const out = createWriteStream(partPath)
-      const reader = res.body.getReader()
       let receivedBytes = 0
-
-      try {
-        while (true) {
-          const { done, value } = await reader.read()
-          if (done) break
-          if (!value || value.length === 0) continue
-          const buf = Buffer.from(value)
-          hash.update(buf)
-          if (!out.write(buf)) {
-            await new Promise<void>((resolveWrite, rejectWrite) => {
-              out.once('drain', resolveWrite)
-              out.once('error', rejectWrite)
-            })
+      const notify = (size: number) => {
+        receivedBytes += size
+        const now = Date.now()
+        if (now - lastEmitAt >= 200) {
+          lastEmitAt = now
+          const elapsedSec = Math.max(0.1, (now - startedAt) / 1000)
+          this.downloadProgress = {
+            status: 'downloading',
+            version: release.version,
+            fileName: safeFile,
+            receivedBytes,
+            totalBytes,
+            percent: totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0,
+            speedBps: Math.round(receivedBytes / elapsedSec),
+            error: '',
           }
-          receivedBytes += buf.length
-          const now = Date.now()
-          if (now - lastEmitAt >= 200) {
-            lastEmitAt = now
-            const elapsedSec = Math.max(0.1, (now - startedAt) / 1000)
-            this.downloadProgress = {
-              status: 'downloading',
-              version: release.version,
-              fileName: safeFile,
-              receivedBytes,
-              totalBytes,
-              percent: totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : 0,
-              speedBps: Math.round(receivedBytes / elapsedSec),
-              error: '',
-            }
-            this.emitChange()
-          }
+          this.emitChange()
         }
-        await new Promise<void>((resolveEnd, rejectEnd) => {
-          out.once('finish', resolveEnd)
-          out.once('error', rejectEnd)
-          out.end()
-        })
-      } catch (streamErr) {
-        out.destroy()
-        throw streamErr
       }
-
+      await pipeline(res.body, async function* (source) {
+        for await (const chunk of source) {
+          const buf = Buffer.from(chunk)
+          if (receivedBytes + buf.length > totalBytes) throw new Error('安装包大小超出发布信息')
+          hash.update(buf)
+          notify(buf.length)
+          yield buf
+        }
+      }, createWriteStream(partPath, { flags: 'wx' }), { signal: abortController.signal })
       const finalSha = hash.digest('hex')
-      try {
-        renameSync(partPath, targetPath)
-      } catch {
-        // Windows 覆盖旧同名文件时先移除再重命名
-        if (existsSync(targetPath)) rmSync(targetPath, { force: true })
-        renameSync(partPath, targetPath)
+      if (receivedBytes !== totalBytes || statSync(partPath).size !== totalBytes || finalSha !== expected) {
+        throw new Error('下载不完整或 SHA-256 校验失败，请重新下载')
       }
-
+      abortController.signal.throwIfAborted()
+      renameSync(partPath, targetPath)
       const finalSize = statSync(targetPath).size
       this.state.downloadedFile = {
         version: release.version,
@@ -896,6 +913,7 @@ export class XiaHuaUpdaterService {
         filePath: targetPath,
         size: finalSize,
         sha256: finalSha,
+        verified: true,
         downloadedAt: new Date().toISOString(),
       }
       this.saveState()
@@ -959,6 +977,11 @@ export class XiaHuaUpdaterService {
       throw new Error(`不允许直接启动的文件类型：${info.fileName}`)
     }
 
+    if (!info.verified || statSync(resolvedPath).size !== info.size || hashInstaller(resolvedPath) !== info.sha256) {
+      this.state.downloadedFile = null
+      this.saveState()
+      throw new Error('下载后的文件发生变化，校验失败，请重新下载')
+    }
     const lower = info.fileName.toLowerCase()
     if (lower.endsWith('.zip') || lower.endsWith('.tar.gz')) {
       revealFileInExplorer(resolvedPath)

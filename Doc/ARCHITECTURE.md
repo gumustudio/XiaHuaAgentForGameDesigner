@@ -25,16 +25,16 @@ Register [plugins](../MainBranche/xiahua/plugins/) in the patch’s top-level `i
 
 ## Shared services
 
-- `xiahua-knowledge` combines built-in guides, personal notes and the active branch’s documents. The agent starts with an index and reads outlines and sections on demand. `xiahua-memory` schedules AutoDream to organize long-term memory daily.
+- `xiahua-knowledge` combines built-in guides, personal notes and the active branch’s documents. Project mounts default to read-only. Saves check the original mount and document revision. `xiahua-memory` schedules AutoDream to organize long-term memory daily.
 - `xiahua-skill-manager` manages built-in and custom skills. `xiahua-web-search` provides search. `xiahua-game-engines` detects Unreal, Unity, Godot and Cocos projects and configures on-demand MCP tools.
-- `xiahua-bootstrap` exposes the `xiahua_status` health check. `xiahua-brand` customizes the UI. `xiahua-about` checks GitHub Releases for updates.
+- `xiahua-bootstrap` exposes the `xiahua_status` health check. `xiahua-brand` customizes the UI. `xiahua-about` checks GitHub Releases and verifies the installer size and SHA-256 before launch.
 
 ## Table writes
 
-The editor and AI share a per-file write lock via [table-concurrency.cjs](../MainBranche/xiahua/scripts/table-concurrency.cjs). Both support `.xlsx`, `.xlsm`, `.csv` and `.tsv`.
+The editor and AI share a per-file write lock via [table-concurrency.cjs](../MainBranche/xiahua/scripts/table-concurrency.cjs). Both support `.xlsx`, `.xlsm` and UTF-8 `.csv` / `.tsv`.
 
-- **AI edits** go through `xiahua_table_edit`. It checks editor state, the file timestamp against the last read and Excel/WPS locks before backing up and atomically replacing the file. Undo restores the backup if the file has not changed since the edit. After later saves, it tries a cell-level revert and flags conflicts.
-- **Editor saves** compare the original, edited and current disk versions when the file changes externally. Independent cell edits merge automatically. Conflicting edits require a decision.
+- **AI edits** go through `xiahua_table_edit`. It checks editor state, the last observed file revision and sheet and Excel/WPS locks before backing up and atomically replacing the file. Undo restores the backup if the file has not changed since the edit. After later saves, it checks row and column identity before restoring cells from the backup.
+- **Editor saves** compare the original, edited and current disk versions when the file changes externally. Independent cell edits merge automatically. Same-cell conflicts require a decision. Ambiguous row moves and unsupported formatting changes block saving.
 - **Excel cell edits** use the shared [OOXML patcher](../MainBranche/xiahua/scripts/ooxml-lossless-writer.cjs). Changes to sheet layout or merged ranges can require a full `.xlsx` rewrite. The editor rejects those structural changes for `.xlsm`.
 
 ## Data locations

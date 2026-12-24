@@ -268,6 +268,16 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   const edgesRef = useRef([]);
   const unreadFilesRef = useRef(unreadFiles);
   const lastHandledSigRef = useRef('');
+  const documentRef = useRef(null);
+  const loadId = useRef(0);
+  const editEpoch = useRef(0);
+  const savingRef = useRef(false);
+  const [pendingWorkspace, setPendingWorkspace] = useState(null);
+  const markDirty = useCallback(() => {
+    editEpoch.current++;
+    dirtyRef.current = true;
+    setDirty(true);
+  }, []);
 
   cwdRef.current = workspace.cwd;
   profileNameRef.current = workspace.profileName;
@@ -310,6 +320,8 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   }, []);
 
   const clearCanvasState = useCallback(() => {
+    ++loadId.current;
+    documentRef.current = null;
     activeFileRef.current = '';
     dirtyRef.current = false;
     setActiveFile('');
@@ -338,11 +350,15 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
 
   const loadFile = useCallback(async (fileName, targetCwd, opts = {}) => {
     const useCwd = targetCwd || cwdRef.current;
-    if (!useCwd || !fileName) return false;
+    if (!useCwd || !fileName || savingRef.current) return false;
+    const request = ++loadId.current;
+    const epoch = editEpoch.current;
     if (!opts.silent) setLoading(true);
     try {
       const res = await api.flowchart.read({ cwd: useCwd, file: fileName });
       if (!res?.ok) throw new Error(res?.error || '读取流程图失败');
+      if (request !== loadId.current || epoch !== editEpoch.current || cwdRef.current !== useCwd || savingRef.current) return false;
+      documentRef.current = { file: res.file, cwd: res.cwd, revision: res.revision };
       const doc = res.doc;
       if (!openTabsRef.current.includes(res.file)) {
         updateOpenTabs([...openTabsRef.current, res.file], useCwd);
@@ -379,9 +395,11 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     const useCwd = overrideCwd || cwdRef.current;
     if (!useCwd) return;
     const isWorkspaceSwitch = Boolean(opts.workspaceSwitch);
+    const epoch = editEpoch.current;
     try {
       const res = await api.flowchart.list({ cwd: useCwd });
       if (!res?.ok) throw new Error(res?.error || '读取流程图列表失败');
+      if (useCwd !== cwdRef.current || epoch !== editEpoch.current) return;
       const list = Array.isArray(res.files) ? res.files : [];
       const validSet = new Set(list.map((f) => f.file));
       filesRef.current = list;
@@ -430,19 +448,32 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     return () => { alive = false; };
   }, [api, refreshList]);
 
-  // 响应项目分支切换
+  // 在旧工作区保存或明确放弃草稿之前，不能把活跃文件重新绑定到新分支。
   useEffect(() => {
     if (!api?.flowchart?.onWorkspaceUpdated) return undefined;
     return api.flowchart.onWorkspaceUpdated((info) => {
       if (!info?.cwd) return;
-      setWorkspace({ cwd: info.cwd, profileName: info.profileName || '默认环境' });
-      cwdRef.current = info.cwd;
-      setPendingConflict(null);
-      setFilesMenuOpen(false);
-      setMoreMenuOpen(false);
-      void refreshList(undefined, info.cwd, { workspaceSwitch: true });
+      if (info.cwd === cwdRef.current) {
+        setPendingWorkspace(null);
+        setWorkspace(prev => ({ ...prev, profileName: info.profileName || '默认环境' }));
+        return;
+      }
+      setPendingWorkspace(info);
+      if (dirtyRef.current || savingRef.current) showToast('请先保存或关闭当前草稿，再进入新工作区');
     });
-  }, [api, refreshList]);
+  }, [api, showToast]);
+
+  useEffect(() => {
+    if (!pendingWorkspace || dirty || saving || dirtyRef.current) return;
+    const { cwd, profileName } = pendingWorkspace;
+    setPendingWorkspace(null);
+    setWorkspace({ cwd, profileName });
+    cwdRef.current = cwd;
+    clearCanvasState();
+    setFilesMenuOpen(false);
+    setFileModal(null);
+    void refreshList(undefined, cwd, { workspaceSwitch: true });
+  }, [pendingWorkspace, dirty, saving, clearCanvasState, refreshList]);
 
   // 统一处理来自 AI 工具 SSE 或磁盘 fs.watch 的实时变更
   const handleExternalChange = useCallback(async (evt) => {
@@ -453,17 +484,14 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     if (sig === lastHandledSigRef.current) return;
     lastHandledSigRef.current = sig;
 
-    const switchedCwd = Boolean(evtCwd && evtCwd.toLowerCase() !== (cwdRef.current || '').toLowerCase());
-    if (switchedCwd) {
-      setWorkspace((prev) => ({ ...prev, cwd: evtCwd }));
-      cwdRef.current = evtCwd;
-    }
-
+    // 其他会话发来的事件不能改变当前编辑器的工作区、页签和监听目录。
+    if (!cwdRef.current || evtCwd.toLowerCase() !== cwdRef.current.toLowerCase() || savingRef.current) return;
     if (evt.type === 'deleted') {
-      if (evtFile && openTabsRef.current.includes(evtFile)) {
-        updateOpenTabs(openTabsRef.current.filter((f) => f !== evtFile), evtCwd);
+      if (dirtyRef.current) {
+        showToast('磁盘文件有变动，保留当前草稿');
+        return;
       }
-      await refreshList(undefined, evtCwd, { silent: true, workspaceSwitch: switchedCwd });
+      await refreshList(undefined, evtCwd, { silent: true, skipLoadActive: true });
       return;
     }
 
@@ -471,6 +499,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     let targetFile = evtFile;
 
     const listRes = await api.flowchart.list({ cwd: evtCwd });
+    if (evtCwd !== cwdRef.current || savingRef.current) return;
     const list = listRes?.ok && Array.isArray(listRes.files) ? listRes.files : [];
     const validSet = new Set(list.map((f) => f.file));
     filesRef.current = list;
@@ -481,7 +510,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     }
 
     // 同步裁剪失效页签，并自动打开 AI 新生成/修改的目标流程图页签
-    const baseOpen = switchedCwd ? readStoredOpenTabs(evtCwd) : openTabsRef.current;
+    const baseOpen = openTabsRef.current;
     const nextTabs = baseOpen.filter((name) => validSet.has(name));
     if (targetFile && validSet.has(targetFile) && !nextTabs.includes(targetFile)) {
       nextTabs.push(targetFile);
@@ -524,17 +553,26 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   }, [api, handleExternalChange]);
 
   const handleSave = useCallback(async () => {
-    if (!workspace.cwd || !activeFile || saving) return;
+    const origin = documentRef.current;
+    if (!origin || !activeFile || savingRef.current || origin.file !== activeFile || origin.cwd !== workspace.cwd) return;
+    const epoch = editEpoch.current;
+    savingRef.current = true;
     setSaving(true);
     try {
       const doc = rfToDoc(title, direction, nodes, edges);
       const res = await api.flowchart.save({
-        cwd: workspace.cwd,
-        file: activeFile,
+        cwd: origin.cwd,
+        file: origin.file,
+        expectedRevision: origin.revision,
         doc,
         autoLayout: false,
       });
       if (!res?.ok) throw new Error(res?.error || '保存失败');
+      origin.revision = res.revision;
+      if (epoch !== editEpoch.current) {
+        showToast('后续修改尚未保存');
+        return;
+      }
       dirtyRef.current = false;
       setDirty(false);
       setPendingConflict(null);
@@ -543,6 +581,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     } catch (err) {
       showToast(err instanceof Error ? err.message : '保存失败');
     } finally {
+      savingRef.current = false;
       setSaving(false);
     }
   }, [api, workspace.cwd, activeFile, saving, title, direction, nodes, edges, refreshList, showToast]);
@@ -550,7 +589,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   // 仅关闭页签（绝不删除磁盘上的 .flow.json 文件）
   const handleCloseTab = useCallback((targetFile, e) => {
     e?.stopPropagation?.();
-    if (!targetFile) return;
+    if (!targetFile || savingRef.current) return;
     const isClosingActive = targetFile === activeFileRef.current;
     if (isClosingActive && dirtyRef.current) {
       if (!window.confirm(`当前流程图「${targetFile}」有未保存的修改，确定关闭页签并放弃修改吗？`)) {
@@ -615,6 +654,8 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
       }
     },
     openFile(fileName, targetCwd) {
+      if (dirtyRef.current || savingRef.current) return showToast('请先保存当前流程图');
+      if (targetCwd && targetCwd !== cwdRef.current) return showToast('该流程图属于其他工作区，请先切换分支');
       const clean = typeof fileName === 'string' ? fileName.trim() : '';
       if (clean) {
         return refreshList(clean, targetCwd || cwdRef.current);
@@ -638,6 +679,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
         nodeCount: nodesRef.current.length,
         edgeCount: edgesRef.current.length,
         dirty: dirtyRef.current,
+        saving: savingRef.current,
         unreadCount: unreadFilesRef.current.size,
       };
     },
@@ -646,14 +688,14 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   const onNodesChange = useCallback((changes) => {
     setNodes((nds) => applyNodeChanges(changes, nds));
     if (changes.some((c) => c.type !== 'select' && c.type !== 'dimensions')) {
-      setDirty(true);
+      markDirty();
     }
   }, []);
 
   const onEdgesChange = useCallback((changes) => {
     setEdges((eds) => applyEdgeChanges(changes, eds));
     if (changes.some((c) => c.type !== 'select')) {
-      setDirty(true);
+      markDirty();
     }
   }, []);
 
@@ -666,7 +708,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
       markerEnd: { type: MarkerType.ArrowClosed, width: 16, height: 16 },
     };
     setEdges((eds) => addEdge(newEdge, eds));
-    setDirty(true);
+    markDirty();
   }, []);
 
   const addQuickNode = useCallback((nodeType) => {
@@ -688,7 +730,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
       },
     };
     setNodes((prev) => [...prev, nextNode]);
-    setDirty(true);
+    markDirty();
   }, [activeFile, direction, nodes.length, showToast]);
 
   const runAutoLayout = useCallback((nextDir) => {
@@ -697,7 +739,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     const laidOut = computeDagreLayout(doc.nodes, doc.edges, targetDir);
     setDirection(targetDir);
     setNodes(docToRfNodes({ ...doc, direction: targetDir, nodes: laidOut }));
-    setDirty(true);
+    markDirty();
     setFitToken((n) => n + 1);
     showToast(`已完成 ${targetDir === 'LR' ? '横排 (LR)' : '竖排 (TB)'} 自动排版`);
   }, [direction, title, nodes, edges, showToast]);
@@ -738,6 +780,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
   const handleSubmitFileModal = async (e) => {
     e.preventDefault();
     if (!workspace.cwd || !fileModal) return;
+    if (dirtyRef.current || savingRef.current) return showToast('请先保存当前流程图');
     const val = fileModal.value.trim();
     if (!val) {
       showToast('请输入流程图名称');
@@ -778,6 +821,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     e?.stopPropagation?.();
     const fileToDel = targetFile || activeFile;
     if (!workspace.cwd || !fileToDel) return;
+    if (dirtyRef.current || savingRef.current) return showToast('请先保存当前流程图');
     const displayTitle = filesByName.get(fileToDel)?.title || fileToDel.replace(/\.flow\.json$/i, '');
     if (!window.confirm(`确定从磁盘永久删除流程图「${displayTitle}」吗？此操作不可撤销。\n（如果只是暂时不想看，请点击页签上的 × 关闭即可）`)) {
       return;
@@ -818,7 +862,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
           : n,
       ),
     );
-    setDirty(true);
+    markDirty();
     setEditNode(null);
   };
 
@@ -827,7 +871,7 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     const targetId = editNode.id;
     setNodes((prev) => prev.filter((n) => n.id !== targetId));
     setEdges((prev) => prev.filter((ed) => ed.source !== targetId && ed.target !== targetId));
-    setDirty(true);
+    markDirty();
     setEditNode(null);
   };
 
@@ -837,14 +881,14 @@ function StandaloneFlowchartApp({ api, controllerRef, isVisibleFn, isDarkInit, o
     setEdges((prev) =>
       prev.map((ed) => (ed.id === editEdge.id ? { ...ed, label: editEdge.label.trim() } : ed)),
     );
-    setDirty(true);
+    markDirty();
     setEditEdge(null);
   };
 
   const deleteEditEdge = () => {
     if (!editEdge) return;
     setEdges((prev) => prev.filter((ed) => ed.id !== editEdge.id));
-    setDirty(true);
+    markDirty();
     setEditEdge(null);
   };
 

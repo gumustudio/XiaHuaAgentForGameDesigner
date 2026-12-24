@@ -111,6 +111,21 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
 
   let aiIdleTimer = null;
   let aiBusyDepth = 0;
+  // 接管使所有已发起的异步任务失效。即使用户很快恢复 AI，旧任务也不能继续点击或输入。
+  const commands = new (require('node:async_hooks').AsyncLocalStorage)();
+  let generation = 0;
+  let manual = false;
+
+  function assertAiControl() {
+    if (manual || commands.getStore() !== generation) {
+      throw new Error('浏览器已由用户接管，请等待用户点击“恢复 AI”后再试。');
+    }
+  }
+
+  async function sendCdp(guest, method, params) {
+    assertAiControl();
+    return guest.debugger.sendCommand(method, params);
+  }
 
   function sendToRenderer(channel, payload) {
     const win = getMainWindow?.();
@@ -151,12 +166,17 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
   }
 
   async function withAiActivity(actionLabel, fn) {
-    setAiActivity(true, actionLabel);
-    try {
-      return await fn();
-    } finally {
-      setAiActivity(false);
-    }
+    return commands.run(generation, async () => {
+      assertAiControl();
+      setAiActivity(true, actionLabel);
+      try {
+        const result = await fn();
+        assertAiControl();
+        return result;
+      } finally {
+        if (commands.getStore() === generation) setAiActivity(false);
+      }
+    });
   }
 
   // 拦截浏览器分屏 webview 内的弹窗（target="_blank" / window.open），自动在右侧分屏新建标签页打开
@@ -205,6 +225,13 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
   };
 
   const onHumanTakeover = () => {
+    manual = true;
+    generation++;
+    for (const pending of pendingUiCommands.values()) {
+      clearTimeout(pending.timer);
+      pending.reject(new Error('用户已接管浏览器'));
+    }
+    pendingUiCommands.clear();
     if (aiIdleTimer) {
       clearTimeout(aiIdleTimer);
       aiIdleTimer = null;
@@ -220,9 +247,15 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
 
   ipcMain.on('xiahua:browser:sync-state', onSyncState);
   ipcMain.on('xiahua:browser:command-reply', onReplyCommand);
+  const resumeAi = () => {
+    manual = false;
+    sendToRenderer('xiahua:browser:ai-activity', { active: false, takeover: false });
+  };
+  ipcMain.on('xiahua:browser:resume-ai', resumeAi);
   ipcMain.on('xiahua:browser:human-takeover', onHumanTakeover);
 
   function invokeRendererCommand(method, params = {}, timeoutMs = 18000) {
+    assertAiControl();
     return new Promise((resolve, reject) => {
       const win = getMainWindow?.();
       if (!win || win.isDestroyed()) {
@@ -340,10 +373,10 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
         }
       });
 
-      await guest.debugger.sendCommand('Page.enable').catch(() => {});
-      await guest.debugger.sendCommand('Runtime.enable').catch(() => {});
-      await guest.debugger.sendCommand('Network.enable').catch(() => {});
-      await guest.debugger.sendCommand('Log.enable').catch(() => {});
+      await sendCdp(guest, 'Page.enable').catch(() => {});
+      await sendCdp(guest, 'Runtime.enable').catch(() => {});
+      await sendCdp(guest, 'Network.enable').catch(() => {});
+      await sendCdp(guest, 'Log.enable').catch(() => {});
     }
 
     return st;
@@ -354,10 +387,10 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
     if (!forceNew && st.isolatedContextId) {
       return st.isolatedContextId;
     }
-    const tree = await guest.debugger.sendCommand('Page.getFrameTree');
+    const tree = await sendCdp(guest, 'Page.getFrameTree');
     const mainFrameId = tree?.frameTree?.frame?.id;
     if (!mainFrameId) throw new Error('无法获取当前页面主 Frame');
-    const created = await guest.debugger.sendCommand('Page.createIsolatedWorld', {
+    const created = await sendCdp(guest, 'Page.createIsolatedWorld', {
       frameId: mainFrameId,
       worldName: 'xiahua-cdp-agent',
       grantUniveralAccess: false,
@@ -369,7 +402,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
   async function evalInIsolatedWorld(guest, expression) {
     let contextId = await ensureIsolatedWorld(guest, false);
     const run = async (cid) => {
-      const res = await guest.debugger.sendCommand('Runtime.evaluate', {
+      const res = await sendCdp(guest, 'Runtime.evaluate', {
         contextId: cid,
         expression,
         awaitPromise: true,
@@ -599,21 +632,21 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
   async function dispatchCdpClick(guest, x, y, { button = 'left', doubleClick = false } = {}) {
     const cx = Math.round(x);
     const cy = Math.round(y);
-    await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await sendCdp(guest, 'Input.dispatchMouseEvent', {
       type: 'mouseMoved',
       x: cx,
       y: cy,
       button: 'none',
     });
     await sleep(30);
-    await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await sendCdp(guest, 'Input.dispatchMouseEvent', {
       type: 'mousePressed',
       x: cx,
       y: cy,
       button,
       clickCount: 1,
     });
-    await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+    await sendCdp(guest, 'Input.dispatchMouseEvent', {
       type: 'mouseReleased',
       x: cx,
       y: cy,
@@ -622,14 +655,14 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
     });
     if (doubleClick) {
       await sleep(45);
-      await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await sendCdp(guest, 'Input.dispatchMouseEvent', {
         type: 'mousePressed',
         x: cx,
         y: cy,
         button,
         clickCount: 2,
       });
-      await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+      await sendCdp(guest, 'Input.dispatchMouseEvent', {
         type: 'mouseReleased',
         x: cx,
         y: cy,
@@ -641,7 +674,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
 
   async function dispatchCdpKey(guest, rawKey) {
     const spec = parseKeySpec(rawKey);
-    await guest.debugger.sendCommand('Input.dispatchKeyEvent', {
+    await sendCdp(guest, 'Input.dispatchKeyEvent', {
       type: 'rawKeyDown',
       key: spec.key,
       code: spec.code,
@@ -652,7 +685,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
       unmodifiedText: spec.text || undefined,
     });
     if (spec.text) {
-      await guest.debugger.sendCommand('Input.dispatchKeyEvent', {
+      await sendCdp(guest, 'Input.dispatchKeyEvent', {
         type: 'char',
         key: spec.key,
         code: spec.code,
@@ -663,7 +696,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
         unmodifiedText: spec.text,
       });
     }
-    await guest.debugger.sendCommand('Input.dispatchKeyEvent', {
+    await sendCdp(guest, 'Input.dispatchKeyEvent', {
       type: 'keyUp',
       key: spec.key,
       code: spec.code,
@@ -753,7 +786,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
         await sleep(170);
 
         if (action === 'hover') {
-          await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+          await sendCdp(guest, 'Input.dispatchMouseEvent', {
             type: 'mouseMoved',
             x: Math.round(targetInfo.cx),
             y: Math.round(targetInfo.cy),
@@ -793,7 +826,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
           await sleep(30);
         }
         if (text) {
-          await guest.debugger.sendCommand('Input.insertText', { text });
+          await sendCdp(guest, 'Input.insertText', { text });
         }
         if (params.submit === true) {
           await sleep(80);
@@ -836,7 +869,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
           const vp = await evalInIsolatedWorld(guest, '({ w: window.innerWidth, h: window.innerHeight })').catch(() => ({ w: 600, h: 700 }));
           const dx = dir === 'right' ? amount : dir === 'left' ? -amount : 0;
           const dy = dir === 'down' ? amount : dir === 'up' ? -amount : 0;
-          await guest.debugger.sendCommand('Input.dispatchMouseEvent', {
+          await sendCdp(guest, 'Input.dispatchMouseEvent', {
             type: 'mouseWheel',
             x: Math.round((vp?.w || 600) / 2),
             y: Math.round((vp?.h || 700) / 2),
@@ -981,7 +1014,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
 
         // 若浏览器工作台处于后台层时 capturePage 返回空帧，自动回退到 CDP Page.captureScreenshot
         if (!image || origSize.width === 0 || origSize.height === 0) {
-          const cdpShot = await guest.debugger.sendCommand('Page.captureScreenshot', {
+          const cdpShot = await sendCdp(guest, 'Page.captureScreenshot', {
             format: usePng ? 'png' : 'jpeg',
             ...(usePng ? {} : { quality }),
           });
@@ -1063,6 +1096,7 @@ function createBrowserCdpController({ app, ipcMain, getMainWindow }) {
     ipcMain.removeListener('xiahua:browser:sync-state', onSyncState);
     ipcMain.removeListener('xiahua:browser:command-reply', onReplyCommand);
     ipcMain.removeListener('xiahua:browser:human-takeover', onHumanTakeover);
+    ipcMain.removeListener('xiahua:browser:resume-ai', resumeAi);
     if (aiIdleTimer) clearTimeout(aiIdleTimer);
     for (const [, pending] of pendingUiCommands) {
       clearTimeout(pending.timer);

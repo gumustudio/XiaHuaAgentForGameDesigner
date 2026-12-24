@@ -219,14 +219,23 @@ function resolveSafeFlowPath(cwd, rawFile) {
   return { dir, fileName, filePath };
 }
 
-function atomicWriteJson(filePath, data) {
+// 版本包含真实文件路径，两个工作区即使内容完全相同也不能互相替换。
+function flowRevision(filePath, bytes = fs.readFileSync(filePath)) {
+  return require('node:crypto').createHash('sha256').update(filePath).update('\0').update(bytes).digest('hex');
+}
+
+function atomicWriteJson(filePath, data, expectedRevision) {
   const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
-  fs.writeFileSync(tmp, JSON.stringify(data, null, 2), 'utf8');
+  const encoded = JSON.stringify(data, null, 2);
   try {
+    fs.writeFileSync(tmp, encoded, { encoding: 'utf8', flag: 'wx' });
+    if (expectedRevision && flowRevision(filePath) !== expectedRevision) {
+      throw new Error('流程图在保存期间发生变化，已停止写入。');
+    }
     fs.renameSync(tmp, filePath);
-  } catch {
-    fs.writeFileSync(filePath, JSON.stringify(data, null, 2), 'utf8');
-    try { fs.rmSync(tmp, { force: true }); } catch { /* ignore */ }
+    return flowRevision(filePath, encoded);
+  } finally {
+    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
   }
 }
 
@@ -363,16 +372,28 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
     }
   }
 
+  // 表格偏好也写入同一个设置文件，只有工作区或分支标签确实变化才通知页面。
+  let workspaceSignature;
   const settingsReader = createSettingsReader(dataDir, (nextSnap) => {
     const info = resolveActiveWorkspaceInfo(nextSnap);
+    const signature = JSON.stringify(info);
+    if (signature === workspaceSignature) return;
+    workspaceSignature = signature;
     attachFlowDirWatcher(info.cwd);
     sendToRenderer('xiahua:flowchart:workspace-updated', info);
   });
   settingsReader.startWatch();
-  attachFlowDirWatcher(resolveActiveWorkspaceInfo().cwd);
+  const initialWorkspace = resolveActiveWorkspaceInfo();
+  workspaceSignature = JSON.stringify(initialWorkspace);
+  attachFlowDirWatcher(initialWorkspace.cwd);
+
+  function requireWorkspace(cwd) {
+    if (!cwd || !dirExists(cwd)) throw new Error('原工作区已不可用，请确认目录后再操作。');
+    return path.resolve(cwd);
+  }
 
   function listFlows(rawCwd) {
-    const useCwd = rawCwd && dirExists(rawCwd) ? path.resolve(rawCwd) : resolveActiveWorkspaceInfo().cwd;
+    const useCwd = rawCwd ? requireWorkspace(rawCwd) : resolveActiveWorkspaceInfo().cwd;
     attachFlowDirWatcher(useCwd);
     const dir = path.join(useCwd, FLOW_DIR_NAME);
     if (!dirExists(dir)) {
@@ -428,18 +449,19 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:read', (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const { fileName, filePath } = resolveSafeFlowPath(useCwd, payload?.file);
       if (!fs.existsSync(filePath)) {
         return { ok: false, error: `找不到流程图文件：${fileName}` };
       }
       const st = fs.statSync(filePath);
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      const bytes = fs.readFileSync(filePath);
+      const parsed = JSON.parse(bytes.toString('utf8'));
       const doc = normalizeFlowDocument(parsed, {
         fallbackTitle: fileName.replace(/\.flow\.json$/i, ''),
         autoLayout: false,
       });
-      return { ok: true, cwd: useCwd, file: fileName, filePath, mtimeMs: st.mtimeMs, doc };
+      return { ok: true, cwd: useCwd, file: fileName, filePath, mtimeMs: st.mtimeMs, revision: flowRevision(filePath, bytes), doc };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -447,19 +469,21 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:save', (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const { dir, fileName, filePath } = resolveSafeFlowPath(useCwd, payload?.file);
-      fs.mkdirSync(dir, { recursive: true });
+      if (!payload?.expectedRevision || !fs.existsSync(filePath)) {
+        throw new Error('缺少原流程图或读取版本，无法安全保存。');
+      }
       const doc = normalizeFlowDocument(payload?.doc, {
         fallbackTitle: fileName.replace(/\.flow\.json$/i, ''),
         autoLayout: payload?.autoLayout === true,
       });
       lastSelfSavedFile = fileName;
       uiSaveSuppressUntil = Date.now() + 900;
-      atomicWriteJson(filePath, doc);
+      const revision = atomicWriteJson(filePath, doc, payload.expectedRevision);
       attachFlowDirWatcher(useCwd);
       const st = fs.statSync(filePath);
-      return { ok: true, cwd: useCwd, file: fileName, filePath, mtimeMs: st.mtimeMs, doc };
+      return { ok: true, cwd: useCwd, file: fileName, filePath, mtimeMs: st.mtimeMs, revision, doc };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }
@@ -467,7 +491,7 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:create', (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const { dir, fileName, filePath } = resolveSafeFlowPath(useCwd, payload?.name);
       fs.mkdirSync(dir, { recursive: true });
       if (fs.existsSync(filePath)) {
@@ -487,7 +511,7 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:rename', (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const oldTarget = resolveSafeFlowPath(useCwd, payload?.file);
       const newTarget = resolveSafeFlowPath(useCwd, payload?.newName);
       if (!fs.existsSync(oldTarget.filePath)) {
@@ -515,7 +539,7 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:delete', (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const { fileName, filePath } = resolveSafeFlowPath(useCwd, payload?.file);
       lastSelfSavedFile = fileName;
       uiSaveSuppressUntil = Date.now() + 900;
@@ -530,7 +554,7 @@ function registerFlowchartIpc({ ipcMain, dataDir, getMainWindow }) {
 
   ipcMain.handle('xiahua:flowchart:reveal-dir', async (_e, payload) => {
     try {
-      const useCwd = payload?.cwd && dirExists(payload.cwd) ? path.resolve(payload.cwd) : resolveActiveWorkspaceInfo().cwd;
+      const useCwd = requireWorkspace(payload?.cwd);
       const dir = path.join(useCwd, FLOW_DIR_NAME);
       fs.mkdirSync(dir, { recursive: true });
       await shell.openPath(dir);

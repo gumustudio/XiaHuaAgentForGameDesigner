@@ -5,6 +5,9 @@ import { createRequire } from 'node:module'
 
 const require = createRequire(import.meta.url)
 const core = require('./table-concurrency.cjs') as {
+  fileRevision: (filePath: string) => string
+  assertFileRevision: (filePath: string, expected: string) => void
+  readTableText: (filePath: string) => string
   normalizeTablePathKey: (filePath: string) => string
   withTableWriteMutex: <T>(
     tablesCacheDir: string,
@@ -46,6 +49,7 @@ export interface HumanTableEditRecord {
   readonly mergedWithExternal: boolean
 }
 
+export const { fileRevision, assertFileRevision, readTableText } = core
 export const normalizeTablePathKey = core.normalizeTablePathKey
 export const withTableWriteMutex = core.withTableWriteMutex
 export const recordHumanTableEdit = core.recordHumanTableEdit

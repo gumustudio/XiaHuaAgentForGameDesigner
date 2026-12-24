@@ -71,6 +71,7 @@
     /** @type {Array<{ id: string, title: string, url: string, loading: boolean, canGoBack: boolean, canGoForward: boolean, webContentsId: number, webview: HTMLElement | null }>} */
     const tabs = [];
     let aiOperating = false;
+    let manual = false;
 
     function getActiveTab() {
       return tabs.find((t) => t.id === activeTabId) || tabs[0] || null;
@@ -530,18 +531,24 @@
     }
 
     function setAiActivityUI(info) {
-      aiOperating = Boolean(info?.active);
+      manual = Boolean(info?.takeover);
+      aiOperating = Boolean(info?.active) && !manual;
+      if (aiTakeoverBtn) {
+        aiTakeoverBtn.textContent = manual ? '恢复 AI' : '接管';
+        aiTakeoverBtn.title = manual ? '允许 AI 继续操控浏览器' : '立即停止 AI 操控并人工接管';
+      }
       if (aiOperating && !isVisible) {
         setUnread(true);
       }
       if (aiBannerEl) {
-        aiBannerEl.classList.toggle('hidden', !aiOperating);
+        aiBannerEl.classList.toggle('hidden', !aiOperating && !manual);
       }
       layerEl?.classList.toggle('is-ai-operating', aiOperating);
       if (aiStatusTextEl) {
         const action = String(info?.action || '').trim();
         aiStatusTextEl.textContent = action ? `AI 操控中 · ${action}` : 'AI 操控中';
-        aiStatusTextEl.title = '点击网页任意位置或「接管」可随时人工接管';
+        if (manual) aiStatusTextEl.textContent = '人工接管中';
+        aiStatusTextEl.title = manual ? '已暂停 AI 操作' : '点击网页任意位置或「接管」可随时人工接管';
       }
       onAiActivityChange?.(aiOperating, info);
       if (info?.takeover) {
@@ -624,7 +631,8 @@
     });
 
     aiTakeoverBtn?.addEventListener('click', () => {
-      api?.browser?.humanTakeover?.();
+      if (manual) api?.browser?.resumeAi?.();
+      else api?.browser?.humanTakeover?.();
     });
 
     aiBackChatBtn?.addEventListener('click', () => {

@@ -448,6 +448,17 @@
     }
   }
 
+  window.__xiahuaEditStatus = async () => {
+    const knowledge = await invokeDshTablesBridge('window.__XIAHUA_KNOWLEDGE_BRIDGE__?.editStatus?.() || {}');
+    const tables = tablesEditor?.getState()?.openTabs || [];
+    const chart = flowchartEditor?.getState();
+    const pending = [];
+    if (tables.some(tab => tab.dirty || tab.editingCell)) pending.push('表格');
+    if (chart?.dirty) pending.push('流程图');
+    if (knowledge?.dirty || knowledge?.ok === false && knowledge?.reason !== 'not-ready') pending.push('知识库');
+    return { pending, saving: Boolean(knowledge?.saving || chart?.saving || tables.some(tab => tab.saving)) };
+  };
+
   async function switchBranchProfile(profileId) {
     if (branchSwitching) return;
     if (!profileId || profileId === branchState.activeProfileId) {
@@ -455,6 +466,12 @@
       return;
     }
     const target = branchState.profiles.find((p) => p.id === profileId);
+    const edits = await window.__xiahuaEditStatus();
+    if (edits.saving || edits.pending.some(name => name !== '表格')) {
+      closeBranchMenu();
+      showToast('请先保存当前修改再切换分支');
+      return;
+    }
     branchSwitching = true;
     renderBranchMenu();
     try {

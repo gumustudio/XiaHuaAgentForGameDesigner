@@ -28,11 +28,12 @@ npm.cmd ci --prefix .\xiahua-desktop
 | `npm start` | 直接启动 Electron |
 | `npm run build:tables` / `npm run build:flowchart` | 分别重建 Univer 和 React Flow 前端包 |
 | `npm run check:upstream` | 检查 DSH、Univer、Electron 和 ExcelJS 版本 |
+| `npm test` | 在独立临时目录运行数据安全与桌面端回归测试 |
 | `npm run dist:win` | 构建 Windows x64 安装包和 SHA-256 校验文件 |
 | `npm run dist:win:dir` | 只生成解包目录 `dist/win-unpacked/` |
 
 ## 打包与清理
 
-[打包脚本](xiahua-desktop/scripts/package-win.mjs) 会捆绑当前 Node.js 和精简的 DSH 运行时。生成安装包需要 electron-builder 缓存中的 `makensis.exe` 和 `7za.exe`。构建会清理 `dist/` 下的旧安装包及校验文件，输出 `XiaHua-<version>-Setup-win-x64.exe` 和对应的 `.sha256`。
+[打包脚本](xiahua-desktop/scripts/package-win.mjs) 会捆绑当前 Node.js 和精简的 DSH 运行时。生成安装包需要 electron-builder 缓存中的 `makensis.exe` 和 `7za.exe`。在 `dist/` 下输出 `XiaHua-<version>-Setup-win-x64.exe` 和对应的 `.sha256`。
 
-默认打包后删除解包目录。需保留时用 `npm run dist:win -- --keep-unpacked`。[npm run clean](xiahua-desktop/scripts/clean-artifacts.mjs) 还会删除旧版 `MainBranche/.dsh-home/` 和 `.node-compile-cache/`，执行前请确认旧数据已迁移。
+默认打包成功后删除解包目录和校验匹配的旧版安装包。需保留时用 `npm run dist:win -- --keep-unpacked`。[npm run clean](xiahua-desktop/scripts/clean-artifacts.mjs) 只清理构建中间产物，保留安装包和历史用户目录。

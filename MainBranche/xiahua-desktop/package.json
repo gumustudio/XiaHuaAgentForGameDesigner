@@ -1,6 +1,6 @@
 {
   "name": "xiahua-desktop",
-  "version": "1.2.3",
+  "version": "1.2.4",
   "author": "gumustudio",
   "license": "SEE LICENSE IN ../../LICENSE",
   "description": "虾滑（XiaHua）— 面向游戏策划的 AI Agent 桌面工作台",
@@ -8,6 +8,7 @@
   "main": "main.js",
   "scripts": {
     "start": "electron .",
+    "test": "node --test --test-reporter=spec ../tests/*.test.cjs",
     "build:tables": "node scripts/build-tables-editor.mjs",
     "build:flowchart": "node scripts/build-flowchart-editor.mjs",
     "check:upstream": "node ../xiahua/scripts/check-upstream-updates.mjs",

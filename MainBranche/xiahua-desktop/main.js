@@ -1,4 +1,5 @@
-const { app, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } = require('electron');
+const { canQuit } = require('./quit-guard');
+const { app, dialog, BrowserWindow, ipcMain, Menu, nativeImage, shell, Tray } = require('electron');
 const { spawn, execFileSync } = require('child_process');
 const fs = require('fs');
 const net = require('net');
@@ -25,7 +26,7 @@ const APP_PKG = (() => {
     return {};
   }
 })();
-const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.2.3';
+const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.2.4';
 
 const { ensureWebProfileSeeded } = require(path.join(XIAHUA_DIR, 'scripts', 'bootstrap-profile.cjs'));
 const { materializeRuntimePatch } = require(path.join(XIAHUA_DIR, 'scripts', 'runtime-patch.cjs'));
@@ -181,8 +182,25 @@ function stopDshProcess() {
   }
 }
 
-function quitApplicationCompletely() {
-  isQuitting = true;
+let checkingQuit = false;
+async function quitApplicationCompletely() {
+  if (checkingQuit || isQuitting) return false;
+  checkingQuit = true;
+  try {
+    if (mainWindow && !mainWindow.isDestroyed() && !SMOKE_VERIFY_PATH) {
+      const allowed = await canQuit(
+        () => mainWindow.webContents.executeJavaScript('window.__xiahuaEditStatus?.()'),
+        options => {
+          showMainWindow();
+          return dialog.showMessageBox(mainWindow, options);
+        },
+      );
+      if (!allowed) return false;
+    }
+    isQuitting = true;
+  } finally {
+    checkingQuit = false;
+  }
   try {
     tablesIpcHandle?.dispose();
   } catch {
@@ -209,6 +227,7 @@ function quitApplicationCompletely() {
     tray = null;
   }
   app.quit();
+  return true;
 }
 
 function showMainWindow() {
@@ -548,10 +567,7 @@ ipcMain.handle('xiahua:restart-dsh', async () => {
   return { ...dshState };
 });
 
-ipcMain.handle('xiahua:quit-app', () => {
-  quitApplicationCompletely();
-  return true;
-});
+ipcMain.handle('xiahua:quit-app', () => quitApplicationCompletely());
 
 ipcMain.handle('xiahua:get-meta', () => ({
   version: APP_VERSION,
@@ -620,7 +636,12 @@ app.whenReady().then(() => {
   }
 });
 
-app.on('before-quit', () => {
+app.on('before-quit', (event) => {
+  if (!isQuitting && !SMOKE_VERIFY_PATH) {
+    event.preventDefault();
+    void quitApplicationCompletely();
+    return;
+  }
   isQuitting = true;
   try { browserControlServer?.close(); } catch {}
   try { browserController?.dispose(); } catch {}

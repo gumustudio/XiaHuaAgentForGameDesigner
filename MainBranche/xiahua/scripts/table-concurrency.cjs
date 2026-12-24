@@ -24,6 +24,27 @@ function normalizeTablePathKey(filePath) {
   return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
+// mtime 可能被同步工具还原，不能单独当作文件版本。原子替换前必须再次核对内容。
+function fileRevision(filePath) {
+  if (!fs.existsSync(filePath)) return '';
+  return crypto.createHash('sha256').update(fs.readFileSync(filePath)).digest('hex');
+}
+
+function assertFileRevision(filePath, expected) {
+  if (fileRevision(filePath) !== expected) {
+    throw new Error('文件在处理期间已变化，本次操作已停止，请重新读取。');
+  }
+}
+
+// CSV、TSV 只接受 UTF-8。保留 BOM 供写回方判断，避免不支持的编码被不可逆替换。
+function readTableText(filePath) {
+  const bytes = fs.readFileSync(filePath);
+  if (!require('node:buffer').isUtf8(bytes) || bytes.includes(0)) {
+    throw new Error('表格不是有效的 UTF-8 文本，请先另存为 UTF-8 再编辑。');
+  }
+  return bytes.toString('utf8');
+}
+
 function isProcessAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
@@ -250,6 +271,9 @@ function readRecentHumanTableEdits(tablesCacheDir, options = {}) {
 }
 
 module.exports = {
+  fileRevision,
+  assertFileRevision,
+  readTableText,
   normalizeTablePathKey,
   withTableWriteMutex,
   recordHumanTableEdit,

@@ -24,6 +24,7 @@ export interface KnowledgeChunk {
 }
 
 interface CachedDocChunks {
+  source: string
   mtimeMs: number
   size: number
   docTitle: string
@@ -377,6 +378,7 @@ export class KnowledgeChunkIndex {
       docTitle: string
       mtimeMs: number
       size: number
+      source: string
       readContent: () => string
     }>,
   ): KnowledgeChunk[] {
@@ -389,6 +391,7 @@ export class KnowledgeChunkIndex {
       const cached = this.cache.docs[doc.vpath]
       if (
         cached
+        && cached.source === doc.source
         && cached.mtimeMs === doc.mtimeMs
         && cached.size === doc.size
         && cached.docTitle === doc.docTitle
@@ -399,6 +402,7 @@ export class KnowledgeChunkIndex {
       }
       const chunks = chunkMarkdownDocument(doc.vpath, doc.scope, doc.docTitle, doc.readContent())
       this.cache.docs[doc.vpath] = {
+        source: doc.source,
         mtimeMs: doc.mtimeMs,
         size: doc.size,
         docTitle: doc.docTitle,

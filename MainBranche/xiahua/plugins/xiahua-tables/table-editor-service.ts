@@ -20,7 +20,7 @@ import {
 import { basename, dirname, extname, join, resolve } from 'node:path'
 import { checkEditorTableLock, checkExternalFileLock } from './lock-reader.ts'
 import { applyLosslessOoxmlPatch } from '../../scripts/ooxml-lossless-writer.ts'
-import { withTableWriteMutex } from '../../scripts/table-concurrency.ts'
+import { withTableWriteMutex, fileRevision, assertFileRevision, readTableText } from '../../scripts/table-concurrency.ts'
 import type { SheetColumnDef } from './spreadsheet-loader.ts'
 import {
   coerceCellWriteValue,
@@ -109,7 +109,8 @@ export interface UndoCellPatchItem {
   readonly colKey: string
   readonly oldText: string
   readonly newText: string
-  readonly oldCoerced: string | number | boolean | null
+  readonly primaryKey: string
+  readonly newValue: string | number | boolean
 }
 
 export interface EditHistoryRecord {
@@ -121,6 +122,8 @@ export interface EditHistoryRecord {
   readonly backupPath: string
   readonly createdAt: string
   readonly afterMtimeMs?: number
+  readonly afterRevision?: string
+  readonly beforeRevision?: string
   readonly hadRowAdditions?: boolean
   readonly undoCells?: readonly UndoCellPatchItem[]
   readonly affectedRowCount: number
@@ -188,6 +191,14 @@ export class SafeTableEditorService {
     }
   }
 
+  // 解析和临时文件验证期间用户可能继续输入，不能只在操作开始时检查。
+  private assertWritable(path: string, revision: string, force = false): void {
+    const lock = checkEditorTableLock(this.tablesCacheDir, path)
+    if (!force && (lock?.isDirty || lock?.isEditing)) throw new Error('工作台有新编辑，本次写入已停止')
+    if (checkExternalFileLock(path).locked) throw new Error('文件已被外部程序占用')
+    assertFileRevision(path, revision)
+  }
+
   /** 对目标表执行三重防冲突安全写入，返回精确字段级 Diff。 */
   async applyEdit(
     excelFolder: string,
@@ -236,9 +247,9 @@ export class SafeTableEditorService {
           ? req.expectedMtimeMs
           : undefined
       const sessionBaseline = this.indexEngine.getObservedBaseline(targetPath, req.sessionId)
-      const baselineMtime = explicitBaseline ?? sessionBaseline
+      const baselineMtime = sessionBaseline?.mtimeMs
 
-      if (!baselineMtime) {
+      if (!sessionBaseline || !baselineMtime) {
         return {
           ok: false,
           conflict: 'UNREAD_BASELINE',
@@ -252,7 +263,9 @@ export class SafeTableEditorService {
         }
       }
 
-      if (Math.abs(currentStat.mtimeMs - baselineMtime) > 10) {
+      const beforeRevision = fileRevision(targetPath)
+      if (beforeRevision !== sessionBaseline.revision || baselineMtime !== currentStat.mtimeMs
+        || (explicitBaseline !== undefined && explicitBaseline !== baselineMtime)) {
         return {
           ok: false,
           conflict: 'STALE_BASELINE',
@@ -293,6 +306,9 @@ export class SafeTableEditorService {
     }
 
     const schema = targetMatrix.schema
+    if (sessionBaseline.sheet && sessionBaseline.sheet.toLowerCase() !== schema.sheetName.toLowerCase()) {
+      throw new Error('目标 Sheet 与最近读表不一致，请明确指定 Sheet 后重新查表')
+    }
     const cols = schema.columns
     const pkCol = cols.find((c) => c.colIndex === schema.idColIndex) ?? cols[0]
     if (!pkCol) {
@@ -313,7 +329,10 @@ export class SafeTableEditorService {
     const resolvedUpdates: Array<{ rowNum: number; pk: string; fields: Array<{ col: SheetColumnDef; value: string | number | boolean; newText: string }> }> = []
 
     const findRowNumByMatch = (op: TableEditUpdateOp): number[] => {
-      if (typeof op.row === 'number' && Number.isInteger(op.row)) {
+      if (op.row !== undefined) {
+        if (!Number.isInteger(op.row) || op.primaryKey != null || op.match != null) {
+          throw new Error('请单独使用整数行号定位，不能同时指定主键或匹配条件')
+        }
         if (op.row < schema.dataStartRow) {
           throw new Error(`禁止修改表头区行号 R${op.row}（数据行从第 ${schema.dataStartRow} 行开始）`)
         }
@@ -345,6 +364,7 @@ export class SafeTableEditorService {
       if (hits.length === 0) {
         throw new Error(`在 ${fileRec.fileName} → ${schema.sheetName} 未找到符合条件的数据行：${JSON.stringify(op.primaryKey ?? op.match)}`)
       }
+      if (op.primaryKey != null && hits.length !== 1) throw new Error('主键不唯一，请使用行号明确定位')
       return hits
     }
 
@@ -421,14 +441,15 @@ export class SafeTableEditorService {
     const resolvedClones: Array<{ rowNum: number; templateRowNum: number; overrides: Array<{ col: SheetColumnDef; value: string | number | boolean; newText: string }> }> = []
     for (const cloneOp of cloneRows) {
       let templateRowNum = 0
+      if (cloneOp.templateRow != null && cloneOp.templatePrimaryKey != null) throw new Error('模板行号与主键只能指定一个')
       if (typeof cloneOp.templateRow === 'number' && Number.isInteger(cloneOp.templateRow)) {
         templateRowNum = cloneOp.templateRow
       } else if (cloneOp.templatePrimaryKey !== undefined && cloneOp.templatePrimaryKey !== null) {
         const targetPk = String(cloneOp.templatePrimaryKey).trim().toLowerCase()
         for (let r = schema.dataStartRow - 1; r < targetMatrix.rows.length; r++) {
           if ((targetMatrix.rows[r]?.[pkCol.colIndex] ?? '').trim().toLowerCase() === targetPk) {
+            if (templateRowNum) throw new Error('模板主键不唯一，请使用模板行号')
             templateRowNum = r + 1
-            break
           }
         }
       }
@@ -485,14 +506,17 @@ export class SafeTableEditorService {
     mkdirSync(this.backupsDir, { recursive: true })
     const backupName = `${editId}_${sanitizeBaseName(basename(targetPath, ext))}${ext}`
     const backupPath = join(this.backupsDir, backupName)
+    assertFileRevision(targetPath, beforeRevision)
     copyFileSync(targetPath, backupPath)
+    assertFileRevision(backupPath, beforeRevision)
 
     // ── 写入同目录临时文件 -> 二次解析完整性校验 -> 原子 rename ──────────────
+    let afterRevision = ''
     const tmpPath = join(dirname(targetPath), `.${basename(targetPath, ext)}.${process.pid}.${Date.now()}.xiahua-tmp${ext}`)
     try {
       if (ext === '.csv' || ext === '.tsv') {
         const delimiter = ext === '.tsv' ? '\t' : ','
-        const rawText = readFileSync(targetPath, 'utf8')
+        const rawText = readTableText(targetPath)
         const hasBom = rawText.charCodeAt(0) === 0xfeff
         const rows = parseDelimitedText(rawText, delimiter).map((r) => [...r])
         const ensureRowLen = (rowArr: string[], minLen: number) => {
@@ -565,11 +589,21 @@ export class SafeTableEditorService {
         const ExcelJS = loadExcelJS()
         const verifyWb = new ExcelJS.Workbook()
         await verifyWb.xlsx.readFile(tmpPath)
-        if (!verifyWb.getWorksheet(schema.sheetName)) {
+        const verified = verifyWb.getWorksheet(schema.sheetName)
+        if (!verified) {
           throw new Error('写后完整性校验失败：目标 Sheet 缺失，已中止替换以保护原表')
+        }
+        for (const change of changes) {
+          const actual = extractCellText(verified.getCell(change.colLetter + change.row).value)
+          if (actual !== change.newValue) throw new Error('写后校验失败，请检查目标字段和类型')
         }
       }
 
+      afterRevision = fileRevision(tmpPath)
+      this.assertWritable(targetPath, beforeRevision, req.forceOverwriteEditorDirty)
+      if (this.indexEngine.getObservedBaseline(targetPath, req.sessionId) !== sessionBaseline) {
+        throw new Error('读表基线已变化，请确认当前分支后重试')
+      }
       renameSync(tmpPath, targetPath)
     } catch (err) {
       if (existsSync(tmpPath)) {
@@ -592,13 +626,14 @@ export class SafeTableEditorService {
             colKey: f.col.key,
             oldText,
             newText: f.newText,
-            oldCoerced: oldText === '' ? null : coerceCellWriteValue(oldText, f.col),
+            primaryKey: u.pk,
+            newValue: f.value,
           }
         }),
       )
 
       const newStat = statSync(targetPath)
-      this.indexEngine.recordObservedBaseline(targetPath, newStat.mtimeMs, req.sessionId)
+      this.indexEngine.recordObservedBaseline(targetPath, newStat.mtimeMs, req.sessionId, schema.sheetName, afterRevision)
       // 立即增量刷新索引，保证后续查询毫秒同步
       await this.indexEngine.ensureSynced(excelFolder, ignoredKeywords).catch(() => {})
 
@@ -613,6 +648,7 @@ export class SafeTableEditorService {
         backupPath,
         createdAt: new Date().toISOString(),
         afterMtimeMs: newStat.mtimeMs,
+        beforeRevision, afterRevision,
         hadRowAdditions: resolvedAppends.length > 0 || resolvedClones.length > 0,
         undoCells,
         affectedRowCount: affectedRows.size,
@@ -641,7 +677,7 @@ export class SafeTableEditorService {
 
   /**
    * 安全撤回指定 editId 的表格修改：
-   * - 若磁盘自该次修改后未被任何人或后续操作改过（mtimeMs 吻合），直接从备份原子恢复；
+   * - 若当前文件摘要与修改后的版本完全一致，直接从备份原子恢复；
    * - 若此后策划在 Univer 改了其他行并保存（或 AI 执行了后续其他行修改）：
    *   1) 若本次修改为纯单元格更新且目标格未被后续二次覆写，执行「外科手术级反向单元格撤回」，100% 保留后续所有其他行修改！
    *   2) 若目标格已被后续二次修改或涉及增删行偏移，默认硬性暂停并返回 `SUBSEQUENT_EDITS_EXIST` 提醒用户，绝不静默抹掉后续心血。
@@ -705,23 +741,23 @@ export class SafeTableEditorService {
 
       const ext = extname(record.filePath).toLowerCase()
       const fileExists = existsSync(record.filePath)
-      const currentStat = fileExists ? statSync(record.filePath) : null
-      const untouchedSinceEdit = Boolean(
-        currentStat
-        && typeof record.afterMtimeMs === 'number'
-        && record.afterMtimeMs > 0
-        && Math.abs(currentStat.mtimeMs - record.afterMtimeMs) <= 10,
-      )
+      const currentRevision = fileRevision(record.filePath)
+      if (record.beforeRevision) assertFileRevision(record.backupPath, record.beforeRevision)
+      const untouchedSinceEdit = fileExists && currentRevision === record.afterRevision
+      const commitRestore = (tmp: string) => {
+        this.assertWritable(record.filePath, currentRevision, options.forceOverwriteEditorDirty)
+        renameSync(tmp, record.filePath)
+      }
 
       let revertMode: 'exact-backup' | 'surgical-cell-revert' | 'forced-full-backup' = 'exact-backup'
       let preservedSubsequentEdits = false
 
-      if (untouchedSinceEdit || !fileExists) {
+      if (untouchedSinceEdit) {
         // 情况 A：此后文件未被任何外部/后续操作修改，整表备份还原 100% 精确无损
         const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
         try {
           copyFileSync(record.backupPath, tmpRestore)
-          renameSync(tmpRestore, record.filePath)
+          commitRestore(tmpRestore)
         } catch (err) {
           if (existsSync(tmpRestore)) {
             try { unlinkSync(tmpRestore) } catch { /* ignore */ }
@@ -732,15 +768,16 @@ export class SafeTableEditorService {
         // 情况 B：用户明确知晓风险并点击强制整表回退（回退前先把当前最新磁盘状态备份一份兜底！）
         revertMode = 'forced-full-backup'
         const preForceBackup = join(this.backupsDir, `pre_force_revert_${makeEditId()}_${sanitizeBaseName(basename(record.filePath, ext))}${ext}`)
-        try {
+        if (fileExists) {
           mkdirSync(this.backupsDir, { recursive: true })
           copyFileSync(record.filePath, preForceBackup)
-        } catch { /* ignore */ }
+          assertFileRevision(preForceBackup, currentRevision)
+        }
 
         const tmpRestore = join(dirname(record.filePath), `.${basename(record.filePath, ext)}.${process.pid}.${Date.now()}.revert-tmp${ext}`)
         try {
           copyFileSync(record.backupPath, tmpRestore)
-          renameSync(tmpRestore, record.filePath)
+          commitRestore(tmpRestore)
         } catch (err) {
           if (existsSync(tmpRestore)) {
             try { unlinkSync(tmpRestore) } catch { /* ignore */ }
@@ -750,7 +787,7 @@ export class SafeTableEditorService {
       } else {
         // 情况 C：文件在此后已被人或后续操作修改保存过！尝试执行「外科手术级反向单元格补丁」以保护后续其他行改动
         const canAttemptSurgical =
-          !record.hadRowAdditions
+          fileExists && !!record.beforeRevision && !record.hadRowAdditions
           && Array.isArray(record.undoCells)
           && record.undoCells.length > 0
 
@@ -774,9 +811,28 @@ export class SafeTableEditorService {
           }
         }
 
+        // 按原主键、列标识、值和类型共同判断。重新排序后相同的显示值不能证明是原记录。
+        const csv = ext === '.csv' || ext === '.tsv'
+        const loadSheet = async (file: string) => {
+          const book = new (loadExcelJS().Workbook)()
+          await book.xlsx.readFile(file)
+          return book.getWorksheet(targetSheet.sheetName)
+        }
+        const live = csv ? null : await loadSheet(record.filePath)
+        const keyIndex = targetSheet.schema.idColIndex
+        const counts = new Map<string, number>()
+        for (const row of targetSheet.rows.slice(targetSheet.schema.dataStartRow - 1)) {
+          const id = row[keyIndex]?.trim()
+          if (id) counts.set(id, (counts.get(id) || 0) + 1)
+        }
         const overwrittenLater = record.undoCells.filter((u) => {
-          const liveVal = (targetSheet.rows[u.row - 1]?.[u.colIndex] ?? '').trim()
-          return liveVal !== u.newText && liveVal !== u.oldText
+          const row = targetSheet.rows[u.row - 1]
+          const column = targetSheet.schema.columns.find(c => c.colIndex === u.colIndex)
+          if (!u.primaryKey || row?.[keyIndex]?.trim() !== u.primaryKey || counts.get(u.primaryKey) !== 1
+            || u.colIndex === keyIndex || column?.key !== u.colKey) return true
+          if (csv) return (row[u.colIndex] ?? '') !== u.newText
+          const actual = live?.getCell(u.row, u.colIndex + 1).value
+          return u.newValue === '' ? actual != null && actual !== '' : actual !== u.newValue
         })
 
         if (overwrittenLater.length > 0) {
@@ -803,17 +859,28 @@ export class SafeTableEditorService {
         try {
           if (ext === '.csv' || ext === '.tsv') {
             const delimiter = ext === '.tsv' ? '\t' : ','
-            const rawText = readFileSync(record.filePath, 'utf8')
+            const rawText = readTableText(record.filePath)
+            const original = parseDelimitedText(readTableText(record.backupPath), delimiter)
             const hasBom = rawText.charCodeAt(0) === 0xfeff
             const rows = parseDelimitedText(rawText, delimiter).map((r) => [...r])
             for (const u of record.undoCells) {
               while (rows.length < u.row) rows.push([])
               const rowArr = rows[u.row - 1]
               while (rowArr.length <= u.colIndex) rowArr.push('')
-              rowArr[u.colIndex] = u.oldText
+              rowArr[u.colIndex] = original[u.row - 1]?.[u.colIndex] ?? ''
             }
             writeFileSync(tmpPatch, (hasBom ? '\uFEFF' : '') + serializeDelimitedRows(rows, delimiter), 'utf8')
           } else {
+            const original = await loadSheet(record.backupPath)
+            const originalValue = (u: UndoCellPatchItem) => {
+              const cell = original.getCell(u.row, u.colIndex + 1)
+              if (cell.formula) return { formula: cell.formula, result: cell.result }
+              const value = cell.value
+              if (value != null && typeof value === 'object' && !(value instanceof Date)) {
+                throw new Error('复杂单元格无法安全局部撤回，请对照备份恢复')
+              }
+              return value
+            }
             applyLosslessOoxmlPatch(record.filePath, tmpPatch, [
               {
                 sheetName: targetSheet.sheetName,
@@ -821,7 +888,7 @@ export class SafeTableEditorService {
                 cellUpdates: record.undoCells.map((u) => ({
                   row: u.row,
                   col: u.colIndex + 1,
-                  value: u.oldText === '' ? null : u.oldCoerced,
+                  value: originalValue(u),
                 })),
               },
             ])
@@ -832,7 +899,7 @@ export class SafeTableEditorService {
               throw new Error('反向补丁写后校验失败：目标 Sheet 缺失')
             }
           }
-          renameSync(tmpPatch, record.filePath)
+          commitRestore(tmpPatch)
         } catch (err) {
           if (existsSync(tmpPatch)) {
             try { unlinkSync(tmpPatch) } catch { /* ignore */ }
@@ -842,7 +909,7 @@ export class SafeTableEditorService {
       }
 
       const st = statSync(record.filePath)
-      this.indexEngine.recordObservedBaseline(record.filePath, st.mtimeMs)
+      this.indexEngine.clearBaselines()
       if (options.excelFolder) {
         await this.indexEngine.ensureSynced(options.excelFolder, options.ignoredKeywords ?? []).catch(() => {})
       }

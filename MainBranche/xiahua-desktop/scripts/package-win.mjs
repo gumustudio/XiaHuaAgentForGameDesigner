@@ -34,7 +34,7 @@ const STAGING_ROOT = path.join(DESKTOP_ROOT, 'build-staging');
 const DIST_ROOT = path.join(DESKTOP_ROOT, 'dist');
 
 const PKG = JSON.parse(fs.readFileSync(path.join(DESKTOP_ROOT, 'package.json'), 'utf8'));
-const APP_VERSION = PKG.version || '1.2.3';
+const APP_VERSION = PKG.version || '1.2.4';
 
 // 仅在包根目录跳过的纯测试/CI 目录（严禁跳过 docs/、assets/、skills/ 或任何运行态子目录）
 const SKIP_ROOT_DIRS = new Set([
@@ -487,6 +487,20 @@ function sha256File(filePath) {
   return hash.digest('hex');
 }
 
+// 只清理比当前版本旧、文件名和校验值都符合构建输出的安装包，保留临时验证用的历史包。
+function pruneOldInstallers(dist, version) {
+  for (const entry of fs.readdirSync(dist, { withFileTypes: true })) {
+    const match = /^XiaHua-(\d+\.\d+\.\d+)-Setup-win-x64\.exe$/.exec(entry.name);
+    if (!entry.isFile() || !match || match[1].localeCompare(version, 'en', { numeric: true }) >= 0) continue;
+    const exe = path.join(dist, entry.name);
+    const sidecar = exe + '.sha256';
+    if (!fs.existsSync(sidecar) || !fs.lstatSync(sidecar).isFile()) continue;
+    if (fs.readFileSync(sidecar, 'utf8').trim() !== sha256File(exe) + '  ' + entry.name) continue;
+    fs.unlinkSync(exe);
+    fs.unlinkSync(sidecar);
+  }
+}
+
 function main() {
   const skipCleanStaging = process.argv.includes('--keep-staging');
   const keepUnpacked = process.argv.includes('--keep-unpacked');
@@ -510,12 +524,6 @@ function main() {
   fs.mkdirSync(DIST_ROOT, { recursive: true });
   fs.rmSync(path.join(DIST_ROOT, 'win-unpacked'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
   fs.rmSync(path.join(DIST_ROOT, 'builder-debug.yml'), { force: true });
-  // 清理历史版本的旧安装包，避免 dist/ 随版本迭代堆积数百 MB 旧包
-  for (const ent of fs.readdirSync(DIST_ROOT, { withFileTypes: true })) {
-    if (ent.isFile() && /^XiaHua-.*-Setup-win-x64\.exe(\.sha256)?$/i.test(ent.name)) {
-      fs.rmSync(path.join(DIST_ROOT, ent.name), { force: true, maxRetries: 5, retryDelay: 300 });
-    }
-  }
   if (reuseStaging && fs.existsSync(path.join(dshRuntimeOut, 'lib', 'bin.js'))) {
     console.log('[reuse-staging] 复用已有 dsh-runtime，仅刷新 xiahua 与 runtime');
     stageXiaHuaAssets(xiahuaOut);
@@ -546,6 +554,7 @@ function main() {
     files: [
       'package.json',
       'main.js',
+      'quit-guard.js',
       'preload.js',
       'webview-preload.js',
       'assets/**/*',
@@ -664,7 +673,7 @@ exports.default = async function afterPack(context) {
 
   logStep('5/5 生成 SHA-256 校验与清理临时目录');
   const setupExe = path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe`);
-  if (fs.existsSync(setupExe)) {
+  if (!dirOnly && fs.existsSync(setupExe)) {
     const hash = sha256File(setupExe);
     const sizeMb = (fs.statSync(setupExe).size / 1048576).toFixed(1);
     const shaFile = `${setupExe}.sha256`;
@@ -673,6 +682,7 @@ exports.default = async function afterPack(context) {
     console.log(`  Size   : ${sizeMb} MB`);
     console.log(`  SHA256 : ${hash}`);
     console.log(`  ShaFile: ${shaFile}`);
+    if (!keepUnpacked) pruneOldInstallers(DIST_ROOT, APP_VERSION);
   } else if (dirOnly) {
     console.log(`\n[DIR_READY] ${path.join(DIST_ROOT, 'win-unpacked', 'XiaHua.exe')}`);
   }

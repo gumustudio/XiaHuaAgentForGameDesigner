@@ -7,7 +7,8 @@
  * 3. 智能识别游戏策划常见多行中英文表头（1~5 行表头：中文说明 / 英文键名 / 数据类型 / 约束 / 导出域）；
  * 4. 严格列名解析与相似度纠错（找不到真实列名时绝不静默全表扫描，返回最相近的 Top-5 真实列名）。
  */
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { readTableText } from '../../scripts/table-concurrency.ts'
+import { existsSync, readdirSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, extname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -404,7 +405,7 @@ export async function readTableMatrices(filePath: string): Promise<ParsedSheetMa
   const ext = extname(filePath).toLowerCase()
   if (ext === '.csv' || ext === '.tsv') {
     const delimiter = ext === '.tsv' ? '\t' : ','
-    const text = readFileSync(filePath, 'utf8')
+    const text = readTableText(filePath)
     const rows = parseDelimitedText(text, delimiter)
     const sheetName = ext === '.tsv' ? 'TSV' : 'Sheet1'
     return [{ sheetName, rows, schema: analyzeSheetSchema(sheetName, rows) }]
@@ -416,25 +417,18 @@ export async function readTableMatrices(filePath: string): Promise<ParsedSheetMa
 
   const sheets: ParsedSheetMatrix[] = []
   wb.eachSheet((ws: any) => {
-    const maxRow = ws.actualRowCount || ws.rowCount || 0
-    const maxCol = ws.actualColumnCount || ws.columnCount || 0
+    // actual*Count 统计非空项数。保留真实坐标，避免空行或空列截断末尾。
+    // 仅遍历有值的行和单元格，避免格式扩展到整张表时创建大量空单元格。
     const rows: string[][] = []
-    for (let r = 1; r <= maxRow; r++) {
-      const row = ws.getRow(r)
+    ws.eachRow({ includeEmpty: false }, (row: any, r: number) => {
       const arr: string[] = []
-      let hasAny = false
-      for (let c = 1; c <= maxCol; c++) {
-        const txt = extractCellText(row.getCell(c).value)
-        if (txt) hasAny = true
-        arr.push(txt)
-      }
-      // 保留前 8 行的空行位置以保证行号与表头偏移严格一致
-      if (hasAny || r <= 8) {
-        rows.push(arr)
-      } else {
-        rows.push([])
-      }
-    }
+      row.eachCell({ includeEmpty: false }, (cell: any, c: number) => {
+        while (arr.length < c - 1) arr.push('')
+        arr.push(extractCellText(cell.value))
+      })
+      while (rows.length < r - 1) rows.push([])
+      rows.push(arr)
+    })
     // 裁掉尾部连续全空行
     while (rows.length > 0 && rows[rows.length - 1].every((v) => v === '')) {
       rows.pop()
@@ -552,6 +546,9 @@ export function formatColumnTag(col: SheetColumnDef): string {
 /** 写入单元格时按目标列类型提示尽量保持原生数字/布尔类型（避免数值列被写成文本）。 */
 export function coerceCellWriteValue(rawValue: unknown, col: SheetColumnDef): string | number | boolean {
   if (rawValue === null || rawValue === undefined) return ''
+  if (typeof rawValue === 'number' && Number.isInteger(rawValue) && !Number.isSafeInteger(rawValue)) {
+    throw new Error('超长整数必须以字符串传入，避免精度丢失')
+  }
   if (typeof rawValue === 'number' || typeof rawValue === 'boolean') return rawValue
   const str = String(rawValue)
   const trimmed = str.trim()
@@ -561,6 +558,7 @@ export function coerceCellWriteValue(rawValue: unknown, col: SheetColumnDef): st
   if (/\b(?:Int|Float|Double|Number|int32|int64|float32)\b/iu.test(hint) && !/^List\(|^Map\(|^Array\(/iu.test(hint)) {
     if (/^-?\d+(?:\.\d+)?$/u.test(trimmed)) {
       const num = Number(trimmed)
+      if (Number.isInteger(num) && !Number.isSafeInteger(num)) return trimmed
       if (Number.isFinite(num)) return num
     }
   }

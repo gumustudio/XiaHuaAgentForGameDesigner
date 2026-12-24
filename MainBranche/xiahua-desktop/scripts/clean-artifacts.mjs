@@ -1,5 +1,5 @@
 /**
- * 一键清理虾滑桌面端构建中间产物与历史废弃缓存（保留最新安装包与所有源码/用户数据）。
+ * 只清理桌面端构建中间产物，保留安装包及旧版用户目录。
  */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -13,8 +13,6 @@ const targets = [
   path.join(desktopRoot, 'build-staging'),
   path.join(desktopRoot, 'dist', 'win-unpacked'),
   path.join(desktopRoot, 'dist', 'builder-debug.yml'),
-  path.join(mainRoot, '.dsh-home'),
-  path.join(mainRoot, '.node-compile-cache'),
 ];
 
 let cleaned = 0;
@@ -26,5 +24,5 @@ for (const target of targets) {
 }
 
 if (cleaned === 0) {
-  console.log('[clean] 工作区已干净，无多余构建缓存或废旧目录。');
+  console.log('[clean] 没有需要清理的构建中间产物。');
 }

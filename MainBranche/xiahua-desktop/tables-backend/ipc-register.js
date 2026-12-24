@@ -147,12 +147,7 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
       const projectName = String(projectNameOverride || settings.activeProfile?.name || '').trim();
       const recent = recentStore.record({ filePath: result.filePath, projectName });
       fileWatcher.start(result.filePath);
-      openLockStore.syncTab({
-        filePath: result.filePath,
-        fileName: result.fileName,
-        isDirty: false,
-        mtimeMs: result.mtimeMs,
-      });
+      // 读完时界面仍可能有新输入。仅在渲染端真正挂载快照后同步脏锁。
       return { ok: true, ...result, projectName, recent };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
@@ -174,6 +169,8 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
         tablesCacheDir: cacheDir,
         dshHome,
         expectedMtimeMs,
+        expectedRevision: payload?.expectedRevision,
+        confirmedRevision: payload?.confirmedRevision,
         baseWorkbookData,
         forceMode,
       });
@@ -181,13 +178,7 @@ function registerTablesIpc({ ipcMain, dataDir, tablesCacheDir, dshHome, getMainW
         return saved;
       }
       fileWatcher.markSelfWrite(saved.filePath, saved.mtimeMs, saved.size);
-      openLockStore.syncTab({
-        filePath: saved.filePath,
-        fileName: path.basename(saved.filePath),
-        isDirty: false,
-        isEditing: false,
-        mtimeMs: saved.mtimeMs,
-      });
+      // 只有渲染端知道保存期间是否又有输入，由它确认快照仍为最新版后释放脏锁。
       // 记录策划在 Univer 手动保存的变更摘要，供 AI 下一轮对话动态感知
       if (Number(saved.changedCells || 0) > 0 || saved.mode === 'full-structural-fallback' || saved.mode === 'csv-write') {
         recordHumanTableEdit(cacheDir, {

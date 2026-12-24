@@ -9,6 +9,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
+const { isDeepStrictEqual } = require('node:util');
 
 function loadExcelJS() {
   const candidates = [
@@ -51,7 +52,7 @@ function loadTableConcurrency() {
   throw new Error('未找到 table-concurrency.cjs 模块');
 }
 
-const { withTableWriteMutex } = loadTableConcurrency();
+const { withTableWriteMutex, fileRevision, assertFileRevision, readTableText } = loadTableConcurrency();
 
 const SUPPORTED_EXTS = new Set(['.xlsx', '.xlsm', '.csv', '.tsv']);
 const MAX_BACKUPS_PER_FILE = 15;
@@ -215,9 +216,9 @@ function serializeDelimitedRows(rows, delimiter) {
 }
 
 function readCsvToWorkbookData(filePath, ext) {
-  const rawBuf = fs.readFileSync(filePath);
-  const hasBom = rawBuf.length >= 3 && rawBuf[0] === 0xef && rawBuf[1] === 0xbb && rawBuf[2] === 0xbf;
-  const text = (hasBom ? rawBuf.slice(3) : rawBuf).toString('utf8');
+  const raw = readTableText(filePath);
+  const hasBom = raw.startsWith('\uFEFF');
+  const text = hasBom ? raw.slice(1) : raw;
   const delimiter = ext === '.tsv' ? '\t' : ',';
   const rows = parseDelimitedText(text, delimiter);
 
@@ -647,7 +648,7 @@ function getOrderedSheets(wbData) {
 /**
  * 提取从 baseWb 到 curWb 的精确单元格与行高增量变更计划（支持三方合并与冲突定位）。
  */
-function extractWorkbookDelta(baseWb, curWb) {
+function extractWorkbookDelta(baseWb, curWb, { checkFormat = false } = {}) {
   const baseSheets = getOrderedSheets(baseWb);
   const curSheets = getOrderedSheets(curWb);
 
@@ -676,11 +677,22 @@ function extractWorkbookDelta(baseWb, curWb) {
   let totalChangedCells = 0;
   const changedSheets = [];
   const sampleRefs = [];
+  // 样式表中相同编号的内容也可能被改动，每个共享编号只做一次深比较。
+  const checkedStyles = new Set();
 
   for (let i = 0; i < baseSheets.length; i += 1) {
     const bs = baseSheets[i];
     const cs = curSheets[i];
     const sheetName = String(bs.name || `Sheet${i + 1}`);
+    if (checkFormat) {
+      // 只看自己产生的行隐藏不参与持久化。未支持的格式修改不能被标为已保存。
+      const widths = sheet => Object.entries(sheet.columnData || {})
+        .filter(([, info]) => info?.w != null)
+        .map(([id, info]) => [id, info.w]);
+      if (JSON.stringify(widths(bs)) !== JSON.stringify(widths(cs))) {
+        throw new Error('暂不支持局部保存列宽，请先撤销列宽调整再保存。');
+      }
+    }
     const bCells = bs.cellData || {};
     const cCells = cs.cellData || {};
     const rowSet = new Set([...Object.keys(bCells), ...Object.keys(cCells)]);
@@ -703,6 +715,16 @@ function extractWorkbookDelta(baseWb, curWb) {
       for (const cIdx of sortedCols) {
         const bNorm = normalizeComparableUniverCell(bRow[cIdx]);
         const cNorm = normalizeComparableUniverCell(cRow[cIdx]);
+        const styleId = bRow[cIdx]?.s;
+        const sameId = typeof styleId === 'string' && styleId === cRow[cIdx]?.s;
+        if (checkFormat && (styleId || cRow[cIdx]?.s) && !(sameId && checkedStyles.has(styleId))) {
+          const oldStyle = resolveUniverCellStyle(bRow[cIdx], baseWb.styles) || {};
+          const newStyle = resolveUniverCellStyle(cRow[cIdx], curWb.styles) || {};
+          if (sameId) checkedStyles.add(styleId);
+          if (!isDeepStrictEqual(oldStyle, newStyle)) {
+            throw new Error('暂不支持局部保存单元格样式，请先撤销格式修改再保存。');
+          }
+        }
         if (!comparableCellsEqual(bNorm, cNorm)) {
           const row = rIdx + 1;
           const col = cIdx + 1;
@@ -763,32 +785,44 @@ function extractWorkbookDelta(baseWb, curWb) {
   };
 }
 
-function applyCellPlansOntoWorkbookData(targetWb, sheetPlans) {
-  const cloned = JSON.parse(JSON.stringify(targetWb));
-  const sheets = getOrderedSheets(cloned);
-  for (const plan of sheetPlans) {
-    const sheet = sheets.find((s) => String(s.name || '').trim() === String(plan.sheetName || '').trim()) || sheets[0];
-    if (!sheet) continue;
-    if (!sheet.cellData) sheet.cellData = {};
-    for (const upd of plan.cellUpdates) {
-      if (upd.value === null || upd.value === undefined || upd.value === '') {
-        if (sheet.cellData[upd.rIdx]) {
-          delete sheet.cellData[upd.rIdx][upd.cIdx];
-        }
-      } else {
-        if (!sheet.cellData[upd.rIdx]) sheet.cellData[upd.rIdx] = {};
-        if (upd.rawCell) {
-          sheet.cellData[upd.rIdx][upd.cIdx] = JSON.parse(JSON.stringify(upd.rawCell));
-        } else {
-          sheet.cellData[upd.rIdx][upd.cIdx] = {
-            v: typeof upd.value === 'object' ? (upd.value.result ?? '') : upd.value,
-            ...(typeof upd.value === 'object' && upd.value.formula ? { f: `=${upd.value.formula}` } : {}),
-          };
-        }
+// 跨版本合并前检查坐标是否仍指向同一条业务记录。主键和表头漂移时不能靠同格值判定。
+function canMergeRows(base, disk, changes) {
+  const current = getOrderedSheets(disk);
+  return getOrderedSheets(base).every((sheet, i) => {
+    const plans = changes.sheetPlans.find(plan => plan.sheetName === sheet.name);
+    if (!plans) return true;
+    const before = sheet.cellData || {};
+    const after = current[i].cellData || {};
+    const value = cell => normalizeComparableUniverCell(cell).key;
+    let key = 0;
+    let headerEnd = 0;
+    for (let r = 0; r < 6; r++) {
+      const match = Object.entries(before[r] || {}).find(([,cell]) =>
+        /^(id|key|uid|configid|skillid|itemid|ruleid|编号|主键|mainkey\..+)$/i.test(value(cell).trim()));
+      if (match) { key = Number(match[0]); headerEnd = r; }
+    }
+    const identity = (cells, r) => value(cells[r]?.[key]);
+    const counts = cells => {
+      const map = new Map();
+      for (const r of Object.keys(cells)) {
+        const id = identity(cells, r);
+        if (id) map.set(id, (map.get(id) || 0) + 1);
+      }
+      return map;
+    };
+    const originalIds = counts(before), diskIds = counts(after);
+    for (let r = 0; r <= headerEnd; r++) {
+      for (const c of new Set([...Object.keys(before[r] || {}), ...Object.keys(after[r] || {})])) {
+        if (value(before[r]?.[c]) !== value(after[r]?.[c])) return false;
       }
     }
-  }
-  return cloned;
+    return [...plans.cellUpdates, ...plans.rowHeights].every(({row}) => {
+      const r = row - 1;
+      const id = identity(before, r);
+      return r > headerEnd && id && id === identity(after, r)
+        && originalIds.get(id) === 1 && diskIds.get(id) === 1;
+    });
+  });
 }
 
 /**
@@ -924,7 +958,7 @@ async function writeWorkbookDataToXlsx(workbookData, outputPath) {
   await wb.xlsx.writeFile(outputPath);
 }
 
-function writeWorkbookDataToCsv(workbookData, outputPath, ext, originalFilePath) {
+function writeWorkbookDataToCsv(workbookData, outputPath, ext, originalFilePath, delta) {
   const sheetOrder = Array.isArray(workbookData?.sheetOrder) && workbookData.sheetOrder.length > 0
     ? workbookData.sheetOrder
     : Object.keys(workbookData?.sheets || {});
@@ -963,7 +997,26 @@ function writeWorkbookDataToCsv(workbookData, outputPath, ext, originalFilePath)
   }
 
   const delimiter = ext === '.tsv' ? '\t' : ',';
-  const body = serializeDelimitedRows(rows, delimiter);
+  // 不把工作台中的数值化结果写回未编辑的字段，保留原精度、前导零与行尾格式。
+  let body;
+  if (delta && fs.existsSync(originalFilePath)) {
+    if (!delta.sameTopology) throw new Error('CSV / TSV 不支持工作表结构修改');
+    if (delta.sheetPlans.some(plan => plan.rowHeights.length)) throw new Error('CSV / TSV 不支持保存行高，请先撤销行高调整。');
+    const raw = readTableText(originalFilePath).replace(/^\uFEFF/, '');
+    const disk = parseDelimitedText(raw, delimiter);
+    for (const plan of delta.sheetPlans) {
+      for (const {rIdx, cIdx} of plan.cellUpdates) {
+        while (disk.length <= rIdx) disk.push([]);
+        while (disk[rIdx].length <= cIdx) disk[rIdx].push('');
+        disk[rIdx][cIdx] = rows[rIdx]?.[cIdx] ?? '';
+      }
+    }
+    const eol = raw.match(/\r\n|\n|\r/)?.[0] ?? '\r\n';
+    body = disk.map(row => serializeDelimitedRows([row], delimiter)).join(eol);
+    if (/[\r\n]$/.test(raw)) body += eol;
+  } else {
+    body = serializeDelimitedRows(rows, delimiter);
+  }
 
   let preserveBom = Boolean(workbookData?.custom?.hasBom);
   if (!preserveBom && originalFilePath && fs.existsSync(originalFilePath)) {
@@ -1051,12 +1104,15 @@ async function readTableFile(targetPath) {
   }
 
   const startedAt = Date.now();
+  const revision = fileRevision(filePath);
   const workbookData = ext === '.csv' || ext === '.tsv'
     ? readCsvToWorkbookData(filePath, ext)
     : await readXlsxToWorkbookData(filePath);
 
+  assertFileRevision(filePath, revision);
   return {
     filePath,
+    revision,
     fileName: path.basename(filePath),
     ext: ext.replace(/^\./, '').toUpperCase(),
     mtimeMs: st.mtimeMs,
@@ -1075,6 +1131,8 @@ async function saveTableFile(
     tablesCacheDir,
     dshHome,
     expectedMtimeMs = 0,
+    expectedRevision = '',
+    confirmedRevision = '',
     baseWorkbookData = null,
     forceMode = '',
   } = {},
@@ -1093,21 +1151,23 @@ async function saveTableFile(
 
     const fileExists = fs.existsSync(filePath);
     const beforeStat = fileExists ? fs.statSync(filePath) : null;
+    const beforeRevision = fileRevision(filePath);
+    if (!fileExists && baseWorkbookData) throw new Error('原表已被移走或删除，请重新打开后再编辑。');
     const expMtime = Number(expectedMtimeMs || 0);
     const diskChangedExternally = Boolean(
-      beforeStat && expMtime > 0 && Math.abs(beforeStat.mtimeMs - expMtime) > 10,
+      beforeStat && ((expectedRevision && expectedRevision !== beforeRevision)
+        || (expMtime > 0 && beforeStat.mtimeMs !== expMtime)),
     );
 
     let precomputedDelta = null;
-    let csvWorkbookToWrite = workbookData;
     let mergedWithExternal = false;
     let preservedExternalCells = 0;
 
     if (fileExists && baseWorkbookData) {
-      precomputedDelta = extractWorkbookDelta(baseWorkbookData, workbookData);
+      precomputedDelta = extractWorkbookDelta(baseWorkbookData, workbookData, { checkFormat: true });
     }
 
-    if (diskChangedExternally && forceMode !== 'overwrite-all') {
+    if (diskChangedExternally) {
       if (!baseWorkbookData) {
         return {
           ok: false,
@@ -1116,7 +1176,7 @@ async function saveTableFile(
           fileName: path.basename(filePath),
           diskMtimeMs: beforeStat.mtimeMs,
           expectedMtimeMs: expMtime,
-          message: `保存已暂停：磁盘上的「${path.basename(filePath)}」已被外部修改，请选择以当前画面覆盖保存或重新加载磁盘最新版。`,
+          message: `保存已暂停：磁盘上的「${path.basename(filePath)}」已被外部修改，请保留草稿并重新加载磁盘最新版。`,
         };
       }
 
@@ -1133,8 +1193,12 @@ async function saveTableFile(
           fileName: path.basename(filePath),
           diskMtimeMs: beforeStat.mtimeMs,
           expectedMtimeMs: expMtime,
-          message: `保存已暂停：磁盘文件与当前工作台的 Sheet 页签或合并单元格结构同时发生变动，无法自动无损合并。请选择以当前工作台为准覆盖或重新加载磁盘最新版。`,
+          message: `保存已暂停：磁盘文件与当前工作台的 Sheet 页签或合并单元格结构同时发生变动，无法自动无损合并。请保留草稿并重新加载磁盘最新版。`,
         };
+      }
+
+      if (!canMergeRows(baseWorkbookData, diskWb, precomputedDelta)) {
+        return { ok: false, conflict: 'ROW_CHANGED', message: '表头或目标行的主键已变化或不唯一，无法安全合并，请核对后重新加载。' };
       }
 
       // 逐单元格三方比对：检测是否改到了同一个单元格且值不一致
@@ -1154,10 +1218,12 @@ async function saveTableFile(
         }
       }
 
-      if (collisions.length > 0 && forceMode !== 'overwrite-conflicts') {
+      // 用户确认的只限于刚才展示的冲突版本。如果磁盘再次改变，必须重新确认。
+      if (collisions.length > 0 && !(forceMode === 'overwrite-conflicts' && confirmedRevision === beforeRevision)) {
         return {
           ok: false,
           conflict: 'CELL_CONFLICT',
+          diskRevision: beforeRevision,
           filePath,
           fileName: path.basename(filePath),
           diskMtimeMs: beforeStat.mtimeMs,
@@ -1174,13 +1240,13 @@ async function saveTableFile(
       // 仅将 precomputedDelta（策划相对打开基线改过的单元格）打到最新磁盘文件上，100% 保留外部/AI 在其他行上的修改！
       mergedWithExternal = diskDelta.totalChangedCells > 0;
       preservedExternalCells = Math.max(0, diskDelta.totalChangedCells - collisions.length);
-      if (ext === '.csv' || ext === '.tsv') {
-        csvWorkbookToWrite = applyCellPlansOntoWorkbookData(diskWb, precomputedDelta.sheetPlans);
-      }
+
     }
 
     // 1. 修改前自动快照备份
     const backupPath = createBackupSnapshot(filePath, { backupsDir, dshHome });
+    if (backupPath) assertFileRevision(backupPath, beforeRevision);
+    let revision;
 
     // 2. 同目录临时文件写入
     const tempPath = path.join(dir, `.xiahua-save-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}${ext}`);
@@ -1193,25 +1259,24 @@ async function saveTableFile(
 
     try {
       if (ext === '.csv' || ext === '.tsv') {
-        writeWorkbookDataToCsv(csvWorkbookToWrite, tempPath, ext, filePath);
+        writeWorkbookDataToCsv(workbookData, tempPath, ext, filePath, precomputedDelta);
       } else {
-        const deltaToUse = forceMode === 'overwrite-all' ? null : precomputedDelta;
-        writeMeta = await writeWorkbookDataLosslessOrFallback(workbookData, filePath, tempPath, ext, deltaToUse);
+        writeMeta = await writeWorkbookDataLosslessOrFallback(workbookData, filePath, tempPath, ext, precomputedDelta);
       }
 
       // 3. 写后完整性校验
       await verifyWrittenFile(tempPath, ext);
 
-      // 4. 原子替换目标文件
+      // 4. 校验完成后最后一次核对磁盘版本，禁止失败后退化成非原子覆盖。
+      revision = fileRevision(tempPath);
+      assertFileRevision(filePath, beforeRevision);
       try {
         fs.renameSync(tempPath, filePath);
       } catch (renameErr) {
         if (renameErr && (renameErr.code === 'EPERM' || renameErr.code === 'EBUSY')) {
           throw new Error('目标表格正被 Excel 或其他程序占用，请先关闭后重试保存');
         }
-        // 某些卷上覆盖重命名需 copy + unlink 兜底
-        fs.copyFileSync(tempPath, filePath);
-        fs.rmSync(tempPath, { force: true });
+        throw renameErr;
       }
     } catch (err) {
       try {
@@ -1235,6 +1300,7 @@ async function saveTableFile(
       filePath,
       fileName: path.basename(filePath),
       mtimeMs: st.mtimeMs,
+      revision,
       size: st.size,
       backupPath,
       savedAt: Date.now(),

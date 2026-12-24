@@ -178,10 +178,15 @@ export function apply(ctx: any): void {
         return
       }
 
-      const body = await readJsonBody(req)
+      const body = (await readJsonBody(req)) ?? {}
+
+      if (subPath === 'project-mount' || [body.path, body.from, body.to, body.parentPath, body.targetPath]
+        .some(value => /^project(?:[\\/]|$)/i.test(String(value || '').trim()))) {
+        store.assertMount(body.mountId)
+      }
 
       if (subPath === 'doc/save') {
-        const doc = store.saveDocument(String(body?.path || ''), String(body?.content ?? ''))
+        const doc = store.saveDocument(String(body?.path || ''), String(body?.content ?? ''), body.revision)
         broadcastChanged('doc-saved')
         sendJson(res, 200, { ok: true, doc, snapshot: store.getSnapshot() })
         return
@@ -214,6 +219,7 @@ export function apply(ctx: any): void {
 
       if (subPath === 'delete') {
         const deleted = store.deleteEntry(String(body?.path || ''))
+        if (!deleted.deleted) throw new Error(deleted.error)
         broadcastChanged('entry-deleted')
         sendJson(res, 200, { ok: true, ...deleted, snapshot: store.getSnapshot() })
         return
@@ -257,6 +263,8 @@ export function apply(ctx: any): void {
           }
           sourceDir = picked.path
         }
+        // 选择目录期间可能已切换项目。重新核对实际写入的挂载目录。
+        if (/^project(?:[\\/]|$)/i.test(String(body.targetPath || '').trim())) store.assertMount(body.mountId)
         const result = store.importLocalDirectory(sourceDir, String(body?.targetPath || 'personal'))
         broadcastChanged('folder-imported')
         sendJson(res, 200, { ok: true, canceled: false, sourceDir, ...result, snapshot: store.getSnapshot() })
@@ -281,6 +289,7 @@ export function apply(ctx: any): void {
             sendJson(res, 200, { ok: true, canceled: true, snapshot: store.getSnapshot() })
             return
           }
+          store.assertMount(body.mountId)
           settingsSvc.setProfileKnowledgeFolder(picked.path)
         } else if (typeof body?.folder === 'string') {
           settingsSvc.setProfileKnowledgeFolder(body.folder)
