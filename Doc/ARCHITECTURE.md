@@ -1,86 +1,54 @@
-# XiaHua Architecture Overview（虾滑架构说明）
+# XiaHua architecture · 虾滑架构
 
-> XiaHua (`XiaHuaAgentForGameDesigner`) is an independent, plugin-first AI Agent desktop workbench built for game designers on top of the **DeepSeek Harness (`dsh` / Cordis microkernel)** runtime and the open-source **Univer** spreadsheet engine.
+XiaHua is a desktop workbench for game designers. Electron hosts the UI. DeepSeek Harness (DSH) runs agents, tools and sessions.
 
----
+## Startup and plugin boundaries
 
-## 1. Design Principles
+In [MainBranche/](../MainBranche/), keep the `deepseek-harness/` Git submodule read-only. [xiahua-desktop/](../MainBranche/xiahua-desktop/) contains the shell. [xiahua/](../MainBranche/xiahua/) holds plugins, built-in skills, knowledge and shared scripts.
 
-1. **Zero Upstream Modification**
-   - `MainBranche/deepseek-harness/` is kept strictly clean as a read-only Git submodule (MIT).
-   - Every XiaHua capability—branding, settings, skills, table indexing, conflict-safe editing, flowchart canvas, browser bridge, long-term memory, free web search, game-engine MCP presets, and release updater—lives in `MainBranche/xiahua/plugins/` and mounts declaratively via `MainBranche/xiahua/cordis.patch.yml`.
-2. **Thin Electron Shell + Decoupled Workbenches**
-   - `MainBranche/xiahua-desktop/` provides the lightweight native desktop shell (frameless top bar, branch indicator/dropdown, tray instant reopen, and independent Univer spreadsheet workbench).
-   - Chat sessions, sidebar navigation, plugins, skills, schedules, and settings run natively inside DeepSeek Harness.
-3. **Standardized User Data Isolation**
-   - All writable user data is stored under `%APPDATA%\XiaHua\` on Windows (overridable via `XIAHUA_USER_DATA_DIR`), cleanly separated from read-only install directories so installer upgrades never overwrite user settings, custom skills, or memories.
-4. **Conflict-Safe Table Editing Gate**
-   - All AI modifications to local `.xlsx / .xlsm / .csv / .tsv` design tables pass through `xiahua_table_edit` with three safety gates: live editor dirty-lock check, optimistic `mtimeMs` baseline validation, external Excel/WPS lock detection + automatic pre-write snapshot backup + atomic rename, rendered as interactive field-level diff cards with one-click rollback.
+1. [main.js](../MainBranche/xiahua-desktop/main.js) resolves the data directory and seeds the DSH web profile via [bootstrap-profile.cjs](../MainBranche/xiahua/scripts/bootstrap-profile.cjs).
+2. [runtime-patch.cjs](../MainBranche/xiahua/scripts/runtime-patch.cjs) expands plugin paths in [cordis.patch.yml](../MainBranche/xiahua/cordis.patch.yml) and writes `runtime-cordis.patch.yml` under the data directory.
+3. Electron passes that file to `dsh web --patch` and loads the local web app in the chat page. Packaged builds ship Node.js and `dsh-runtime/`.
 
----
+Register [plugins](../MainBranche/xiahua/plugins/) in the patch’s top-level `insert` list for host services or under `preset-xiahua-designer` → `config.plugins` for designer tools and context. See the [plugin guide](../MainBranche/xiahua/skills/xiahua-plugin-dev/SKILL.md). For instruction-only workflows, use [skills](../MainBranche/xiahua/skills/).
 
-## 2. Repository Layout
+## Desktop pages
 
-```text
-XiaHuaAgentForGameDesigner/
-├── Doc/
-│   └── ARCHITECTURE.md                     # Architecture & plugin guide
-├── docs/images/                            # Visual screenshots for multilingual READMEs
-├── MainBranche/
-│   ├── deepseek-harness/                   # Read-only upstream DeepSeek Harness submodule (MIT)
-│   ├── xiahua/
-│   │   ├── cordis.patch.yml                # Portable plugin & preset overlay (__XIAHUA_PLUGINS__)
-│   │   ├── scripts/
-│   │   │   ├── xiahua-paths.cjs / .ts      # Standardized %APPDATA%\XiaHua path resolver
-│   │   │   ├── runtime-patch.cjs           # Materializes portable runtime patch YAML
-│   │   │   └── bootstrap-profile.cjs       # Idempotent first-boot bundle & market seeding
-│   │   ├── skills/                         # Built-in read-only designer & engine skills (9 skills)
-│   │   └── plugins/
-│   │       ├── xiahua-about/               # About tab & GitHub Releases auto-updater
-│   │       ├── xiahua-bootstrap/           # Runtime health-check tool (xiahua_status)
-│   │       ├── xiahua-brand/               # Brand theming & minimal chrome overrides
-│   │       ├── xiahua-browser/             # Right-sidebar browser bridge + local Chrome/Edge Playwright MCP
-│   │       ├── xiahua-designer-context/    # Dynamic project/engine context injection
-│   │       ├── xiahua-flowchart/           # React Flow + Dagre visual flowchart canvas & AI tool
-│   │       ├── xiahua-game-engines/        # UE / Unity / Godot / Cocos auto-detection & MCP presets
-│   │       ├── xiahua-memory/              # Layered Markdown long-term memory & AutoDream schedule
-│   │       ├── xiahua-settings/            # Game Project & Design Tables settings + managed workspaces
-│   │       ├── xiahua-skill-manager/       # Dual-tier skill manager, ZIP import & hot reload
-│   │       ├── xiahua-tables/              # Project table tree, cross-table index, safe editor & diff cards
-│   │       └── xiahua-web-search/          # Zero-config free multi-engine meta-search provider
-│   └── xiahua-desktop/
-│       ├── main.js / preload.js            # Electron shell, bundled runtime launcher & tray lifecycle
-│       ├── renderer/                       # Top bar, branch switcher, quickstart guide & DSH webview
-│       ├── tables-editor/                  # Standalone open-source Univer preset spreadsheet workbench
-│       ├── tables-backend/                 # Node IPC gateway (ExcelJS I/O, watcher, dirty lock, recent list)
-│       └── scripts/                        # Build & Windows installer packaging scripts
-├── LICENSE                                 # Dual License (Non-Commercial Attribution + NO CLAUDE + Paid Commercial)
-├── NOTICE                                  # Third-party open-source attributions
-├── README.md                               # Chinese README (简体中文)
-├── README.en.md                            # English README
-└── README.ja.md                            # Japanese README (日本語)
-```
+[renderer/app.js](../MainBranche/xiahua-desktop/renderer/app.js) switches between four pages. A green dot marks background activity in Tables, Flowcharts or Browser. [preload.js](../MainBranche/xiahua-desktop/preload.js) exposes Electron IPC to the shell. [webview-preload.js](../MainBranche/xiahua-desktop/webview-preload.js) forwards open requests and flowchart events from chat.
 
----
+| Page | UI in `xiahua-desktop/` | Data and control |
+| --- | --- | --- |
+| Chat | DSH webview | `xiahua-settings` maps branch profiles to DSH workspaces and selects the active table folder. `xiahua-designer-context` supplies project details and recent table edits to the agent. |
+| Tables | `tables-editor/` (Univer) | `tables-backend/` handles file I/O, change notifications and editor locks. `xiahua-tables` provides the file tree, cross-table index, AI tools and diff cards. |
+| Flowcharts | `flowchart-editor/` (React Flow and Dagre) | `xiahua-flowchart` sends AI updates over SSE. `flowchart-backend/` watches the workspace’s `flowcharts/*.flow.json` files. |
+| Browser | `renderer/browser-dock.js` (tabbed webviews) | `xiahua-browser` calls an authenticated loopback HTTP service in `browser-backend/`. Electron uses the Chrome DevTools Protocol (CDP) to control tabs in the `persist:xiahua-browser` partition. |
 
-## 3. User Data Layout (`%APPDATA%\XiaHua\`)
+## Shared services
 
-```text
-%APPDATA%\XiaHua\
-├── dsh-home/                   # DeepSeek Harness runtime state, sessions, installed plugins & schedules
-├── xiahua-settings.json        # Multi-branch project environments & table view preferences
-├── skills/                     # User custom skills (editable & ZIP-importable)
-├── xiahua-skills-state.json    # Per-skill enable/disable and manual-only flags
-├── memory/                     # MEMORY.md index + project / lessons / preferences / recent / archive
-├── knowledge/                  # Reserved local knowledge base & cache directory
-├── tables-cache/               # Cross-table index cache, recent tables, dirty locks & write backups
-├── updates/                    # Downloaded GitHub Releases installers & SHA-256 verification metadata
-└── compile-cache/              # V8 bytecode cache for fast cold startups
-```
+- `xiahua-knowledge` combines built-in guides, personal notes and the active branch’s documents. The agent starts with an index and reads outlines and sections on demand. `xiahua-memory` schedules AutoDream to organize long-term memory daily.
+- `xiahua-skill-manager` manages built-in and custom skills. `xiahua-web-search` provides search. `xiahua-game-engines` detects Unreal, Unity, Godot and Cocos projects and configures on-demand MCP tools.
+- `xiahua-bootstrap` exposes the `xiahua_status` health check. `xiahua-brand` customizes the UI. `xiahua-about` checks GitHub Releases for updates.
 
----
+## Table writes
 
-## 4. Extending XiaHua
+The editor and AI share a per-file write lock via [table-concurrency.cjs](../MainBranche/xiahua/scripts/table-concurrency.cjs). Both support `.xlsx`, `.xlsm`, `.csv` and `.tsv`.
 
-- **Pure workflow or design SOP**: Create a `SKILL.md` package via the built-in **Skills** manager (or use `/skill-creator`), zero code required and hot-reloaded instantly.
-- **Custom tools, HTTP/SSE routes, or native UI panels**: Follow the built-in `/xiahua-plugin-dev` skill and mount your plugin in `MainBranche/xiahua/cordis.patch.yml` using `__XIAHUA_PLUGINS__/<your-plugin>/index.ts`.
+- **AI edits** go through `xiahua_table_edit`. It checks editor state, the file timestamp against the last read and Excel/WPS locks before backing up and atomically replacing the file. Undo restores the backup if the file has not changed since the edit. After later saves, it tries a cell-level revert and flags conflicts.
+- **Editor saves** compare the original, edited and current disk versions when the file changes externally. Independent cell edits merge automatically. Conflicting edits require a decision.
+- **Excel cell edits** use the shared [OOXML patcher](../MainBranche/xiahua/scripts/ooxml-lossless-writer.cjs). Changes to sheet layout or merged ranges can require a full `.xlsx` rewrite. The editor rejects those structural changes for `.xlsm`.
+
+## Data locations
+
+[xiahua-paths.cjs](../MainBranche/xiahua/scripts/xiahua-paths.cjs) and its TypeScript wrapper resolve the Windows default `%APPDATA%\XiaHua\`. Set `XIAHUA_USER_DATA_DIR` or `XIAHUA_DATA_DIR` to isolate a test run.
+
+| Under the data directory | Contents |
+| --- | --- |
+| `dsh-home/`, `compile-cache/` | Profiles, sessions, credentials, scheduled tasks and Node.js cache |
+| `xiahua-settings.json`, `skills/`, `xiahua-skills-state.json` | Branch settings, custom skills and activation preferences |
+| `knowledge/`, `memory/` | Personal documents, `INDEX.md` and `cache/` under `knowledge/`, long-term notes and `MEMORY.md` under `memory/` |
+| `tables-cache/` | Indexes, recent files, locks, backups and undo history |
+| `updates/`, `xiahua-update-state.json` | Downloaded installers and update state |
+
+Project tables and mounted documents stay in their configured folders. The flowchart editor uses the project folder, then the table folder, then `workspace/` under the data directory. The AI tool first checks the session working directory.
+
+See [development and packaging](../MainBranche/README.md) for build commands.

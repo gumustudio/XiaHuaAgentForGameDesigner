@@ -34,7 +34,7 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
      - 纯类型导入**必须使用 `import type { ... }`**；
      - **禁止使用** `enum`、`namespace`、构造函数参数属性（`constructor(private x: number)`）。
 5. **运行态数据隔离与显性报错**
-   - 所有本地状态、缓存、配置与备份必须写入 `$DSH_HOME/`（`process.env.DSH_HOME`），绝不往 Git 仓库源码目录写运行态文件，严禁把任何 API Key/密钥硬编码进代码。
+   - 通过 `../../scripts/xiahua-paths.ts` 的 `resolveXiaHuaPaths()` 取得虾滑用户数据目录 `dataDir`。`dshHome` 用于 DSH 运行数据。禁止向源码目录写入运行数据或在代码中硬编码密钥。
    - **严禁空 `try / catch` 静默吞错**；错误日志统一带 `[plugin-name]` 前缀并向用户/AI 返回结构化错误信息。
    - 涉及修改用户项目策划表格文件时，必须复用 `ctx.get('xiahuaTables')` 安全网关（脏锁 + 乐观基线 + 写前备份原子落盘），禁止直接覆盖原表。
 6. **单文件克制与可逆清理**
@@ -52,7 +52,7 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
 | 极简后端工具 | `xiahua-bootstrap` | 最小 `index.ts` + `ctx.tools.register` |
 | 预设上下文注入 | `xiahua-designer-context` | `ctx.systemPrompt.context({ order, text })` |
 | 左侧栏独立管理页 | `xiahua-skill-manager` | `sidebar.panellist` + 主视图插槽 + `/xiahua/*` 受鉴权 HTTP |
-| 右侧分屏交互面板 | `xiahua-flowchart` | `ui-sidebar-right` 标签页 + SSE 实时刷新 + AI 双向工具 |
+| 独立桌面页面与 AI 联动 | `xiahua-flowchart` | `src/client-entry.jsx` 转发 SSE 事件，`xiahua-desktop/flowchart-editor/` 渲染画布 |
 | 设置弹窗新增页签 | `xiahua-settings` | `settings` 页签插槽 + `ctx.provide('xiahuaSettings', ...)` |
 | 对话内工具专属卡片 | `xiahua-tables` | `tool.call.toolview` 插槽渲染 Diff 卡片 + 一键操作 |
 | 定时自动化与长期记忆 | `xiahua-memory` | `ctx.inject(['schedule', 'sessionController'])` + `meta.stylesheets` |
@@ -81,12 +81,12 @@ tags: [插件开发, DeepSeek-Harness, Cordis, 架构指导]
   - `ctx.systemPrompt.context` 的 `order` 建议放在 `106–109` 之间（位于 `xiahua:project-context(105)` 与 `SANDBOX_POLICY(110)` 之间），并保持输出精炼。
 
 ### 第 4 步：编写 Web 客户端（`client.js`，如需 UI）
-- 使用 DSH 客户端模块包装器 `window.__ModuleLoader__.load({ id, factory, meta })`（免构建直跑，无需打包工具）；
+- DSH 前端通过 `window.__ModuleLoader__.load({ id, factory, meta })` 注册。若 `client.js` 由构建脚本生成，请修改源文件后重新构建。
 - 通过 `const React = require('react')` + `React.createElement` 编写组件；
 - **样式与主题铁律**：
   - 所有样式写在 `meta: () => ({ stylesheets: { '<name>.css': { text: () => '...' } } })` 中，自动随插件生命周期清理；
-  - **颜色必须全部使用 DSH 语义变量**（如 `--dsw-alias-bg-base`、`--dsw-alias-bg-layer-1`、`--dsw-alias-label-primary`、`--dsw-alias-label-secondary`、`--dsw-alias-border-l1`、`--dsw-alias-brand-primary`），严禁写死 `#fff`/`#000` 破坏深浅色切换；
-  - 边框与圆角对齐 DSH 规范（中性分割线/描边 `0.5px` 或 `1px`，优先复用 DSH 现有圆角尺度）。
+  - **颜色一律使用 DSH 的 `--dsw-*` 语义变量**，如 `--dsw-alias-bg-layer-1`、`--dsw-alias-label-primary`、`--dsw-alias-border-l1`。禁止写死颜色，确保浅色和深色主题都可用。
+  - 复用 DSH 的圆角和细边框，图标用 1px 线条。说明文字收进 ⓘ 气泡。
 
 ### 第 5 步：挂载到 `MainBranche/xiahua/cordis.patch.yml`
 - 宿主插件（含 `client.js` 与 `ctx.provide` 服务）加到顶层 `- insert:` 列表中，路径使用便携占位符 `'__XIAHUA_PLUGINS__/<plugin-name>/index.ts'`（启动时自动展开为当前安装/工作区绝对路径）；

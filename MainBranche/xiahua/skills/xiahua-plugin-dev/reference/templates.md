@@ -32,12 +32,12 @@
 ```ts
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { resolveXiaHuaPaths } from '../../scripts/xiahua-paths.ts'
 
 export const name = 'xiahua-demo'
 
 function resolveDataPath(): string {
-  const dshHome = (process.env.DSH_HOME || '').trim() || resolve(process.cwd(), '..', '.dsh-home')
-  return join(dshHome, 'xiahua-demo.json')
+  return join(resolveXiaHuaPaths().dataDir, 'xiahua-demo.json')
 }
 
 function atomicWriteJson(filePath: string, data: unknown): void {

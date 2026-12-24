@@ -54,24 +54,24 @@ In real game production, designers are stuck between two mismatched paradigms:
 
 | High-Frequency Designer Pain Point | Plain Excel + Manual Multi-App Flow | Generic Chat / Coding AI Agents | XiaHua (Native Game Designer Workbench) |
 |---|---|---|---|
-| **1. Complex `.xlsx` Fidelity & Export Pipeline Safety** | Metadata-safe, but bulk tuning & cross-table sync are slow | Ad-hoc scripts rewrite entire workbooks, stripping comments, dropdown validations, formulas & custom XML | **Lossless OOXML Surgical Patching**: patches target XML nodes inside `.xlsx/.xlsm` ZIP entries, preserving 100% of comments, validations, formulas, styles & exporter metadata; runtime `tools.guard` blocks raw script overwrites |
+| **1. Complex `.xlsx` Fidelity & Export Pipeline Safety** | Metadata-safe, but bulk tuning & cross-table sync are slow | Ad-hoc scripts rewrite entire workbooks, stripping comments, dropdown validations, formulas & custom XML | **Targeted OOXML updates** preserve comments, validation rules and untouched formulas. `tools.guard` blocks direct file overwrites by other tools |
 | **2. 100-Table Foreign Keys & Mega-Sheet Search** | Manual `Ctrl+F` across dozens of sheets; easy to miss references | Binary `.xlsx` is opaque; either hallucinates IDs or dumps whole sheets and blows up tokens | **Millisecond Cross-Table Incremental Index**: indexes hundreds of sheets incrementally, tracing primary/foreign-key graphs instantly with native multi-row CN/EN game header parsing |
-| **3. Human & AI Editing the Same Sheet** | Purely manual, zero AI assistance | Headless background overwrites silently clobber unsaved human edits | **Univer × AI Co-Editing Safety**: cross-process write mutex, live typing/dirty lock (`isEditing / isDirty`), plus **3-Way Cell-Level Delta Merge** (disjoint rows auto-merge; same-cell collisions prompt cleanly) |
-| **4. Change Review, Proposals & Rollback** | Hard to inspect exact cell diffs after saving; manual backup hunting | Wall-of-text logs; whole-file revert wipes subsequent human edits on other rows | **Visual Field-Level Diff Cards + Surgical Undo**: supports both pre-edit balance proposals and post-edit diffs (`Row(ID) \| Column \| Old → New`); surgical undo restores AI-touched cells while keeping later human saves intact |
+| **3. Human & AI Editing the Same Sheet** | Purely manual, zero AI assistance | Headless background overwrites silently clobber unsaved human edits | **Cell-level merging** combines independent edits and flags conflicting changes to the same cell. Univer and AI tools share a per-file write lock |
+| **4. Change Review, Proposals & Rollback** | Hard to inspect exact cell diffs after saving; manual backup hunting | Wall-of-text logs; whole-file revert wipes subsequent human edits on other rows | **Field-level diff cards** show proposals and saved changes. After subsequent saves, undo attempts a cell-level revert and flags conflicts |
 | **5. Shared Mega-Sheets & Multi-Branch Isolation** | Constant manual filtering; easy to edit the wrong branch folder | No concept of row owners or game branches | **Zero-Mutation "Only Mine" View Filter** (filters by designer owner column without altering cells) + **1-Click Topbar Branch Switcher** (syncs workspace, tables tree & mounted docs together) |
-| **6. Hundreds of Design Docs & Cross-Day Memory** | Digging through long docs manually; high onboarding friction | Stuffing all docs into prompts wastes tokens & degrades accuracy; forgets project rules every new chat | **3-Tier Progressive Disclosure KB** (only ≤3.5KB `INDEX.md` stays resident; drills down via H1–H4 outlines with zero repo cache pollution) + **AutoDream Nightly Memory Consolidation** |
+| **6. Hundreds of Design Docs & Cross-Day Memory** | Digging through long docs manually; high onboarding friction | Stuffing all docs into prompts wastes tokens & degrades accuracy; forgets project rules every new chat | **Three-tier knowledge base** with a 3.5 KB entry budget and on-demand outlines and sections. **AutoDream** consolidates memories nightly |
 | **7. Web Wiki Research & Live Engine Verification** | Constant alt-tabbing & copy-pasting across browser, Excel & engine | Headless scrapers fail on authenticated wikis/CAPTCHAs and cannot talk to game engines | **Standalone Persistent Real Browser Workbench** (full-page peer to Univer, native Electron CDP control, persistent login cookies, 1-click HTML table extraction & instant human takeover) + **4 Game Engines `on-demand` MCP** |
 
 ---
 
 ## Six Core Differentiators
 
-### 1. Lossless Fidelity × Zero-Conflict "Dual Spreadsheet Engine"
+### 1. Spreadsheet editing and conflict protection
 
-No more choosing between an external Excel window that AI might corrupt and a chat box blind to your sheets. XiaHua couples **Conversational Table Tools** with a **Standalone Open-Source Univer v1.6 Workbench** (switching between Chat and Tables preserves all open tabs, selections, and scroll positions):
+Ask the agent to edit a table in chat, then review the result in the **Univer spreadsheet workbench**. Switching pages preserves tabs, selections and scroll positions.
 
-- **Lossless OOXML XML Write-Back**: Surgically patches `sheet*.xml` and `sharedStrings.xml` inside `.xlsx / .xlsm` archives so comments, data validations, conditional formatting, frozen panes, merged cells, and untouched formulas remain 100% intact for your game's table exporter.
-- **3-Way Cell Merge & Active Typing Guard**: If you edit Row 5 in Univer while AI edits Row 12 in chat, pressing `Ctrl+S` performs an automatic **3-way cell-level delta merge**; if you are actively typing in a cell (`isEditing`) or hold unsaved changes (`isDirty`), AI writes pause and ask first, while background hot-reloads notify with a subtle blue dot and preserve your viewport.
+- **OOXML patches** update individual cells in `.xlsx` and `.xlsm` files. Changes to sheets or merged ranges may require a full `.xlsx` rewrite. The editor blocks these structural changes for `.xlsm`.
+- **Three-way merge** compares your changes with the original and current disk versions on `Ctrl+S`. AI writes pause by default while you type or have unsaved edits. A green toolbar dot signals background updates.
 - **"Only Mine" 1-Click Owner Filter**: Automatically detects owner columns (`Owner / 跟进策划 / 负责人`) to filter rows assigned to you purely at the view layer—never mutating cell data.
 
 <div align="center">
@@ -82,7 +82,7 @@ No more choosing between an external Excel window that AI might corrupt and a ch
 
 Dumping hundreds of system specs into prompts burns tokens and causes cross-system confusion. XiaHua introduces **3-Tier Progressive Disclosure** tailored to game design docs, paired with native long-term memory:
 
-- **Layer 0 → 1 → 2 On-Demand Drill-Down**: Only a budget-capped `INDEX.md` (≤ 3.5KB, Layer 0) stays in system context; AI inspects H1–H4 chapter outlines first (Layer 1) and reads only the exact formula/rule section needed (Layer 2).
+- **On-demand reading** starts with `INDEX.md` and any missing top-level paths (layer 0, up to 3.5 KB combined). The agent reads the outline (layer 1) before fetching the relevant section (layer 2).
 - **3-Layer Virtual Tree with Zero Repo Pollution**: Unifies Built-in Game Table Guides, Personal KB, and Branch-Mounted External Design Docs while storing all chunk indexes strictly under `%APPDATA%\XiaHua\`—never writing cache junk into your Git/SVN game repository.
 - **AutoDream Nightly Consolidation**: Layered Markdown memory (`project / lessons / preferences / recent / archive`) with scheduled daily consolidation that distills reusable conventions and user corrections while archiving stale items.
 
@@ -104,7 +104,7 @@ Dumping hundreds of system specs into prompts burns tokens and causes cross-syst
 Researching competitor wikis, authenticated internal docs (Feishu / Confluence / Notion), or web balance tables shouldn't fail on `X-Frame-Options` iframes or invisible headless scrapers:
 
 - **Full-Window Standalone Chromium Workbench**: Just like Univer, the browser runs as an independent topbar mode page—preserving open tabs, scroll state, and persistent login cookies (`persist:xiahua-browser`) across switches without squeezing your chat workspace.
-- **Non-Intrusive Background Control & Seamless Human Handoff**: AI navigates, clicks, captures Set-of-Marks multimodal screenshots, and **extracts HTML `<table>` data into clean Markdown/JSON** via native Electron CDP while lighting up a topbar status dot—pausing automatically on login/CAPTCHA gates so you can switch over and take control instantly.
+- **Background browsing** uses Electron CDP to navigate, capture annotated screenshots and extract HTML tables as **Markdown or JSON**. A green toolbar dot pulses during activity. Switch to the browser to handle login or verification.
 
 <div align="center">
   <img src="docs/images/browser-copilot.png" alt="Standalone Persistent Real Browser Workbench with AI CDP Control" width="94%" />
@@ -140,7 +140,7 @@ Design Boss multi-phase AI state machines, core combat loops, quest branches, an
 
 ### 6. ~30-Second Zero-Dependency Windows Desktop Setup
 
-- **Instant Out-of-the-Box Installer**: Bundles standalone Node 24 inside a fast one-step NSIS installer (**~30s install**, no Node.js, Python, or Git required).
+- The Windows installer bundles Node.js. **No separate installation of Node.js, Python or Git is required.**
 - **Clean `%APPDATA%\XiaHua\` Isolation & In-App Updates**: Credentials, branch profiles, personal KB, custom skills, and memories stay isolated in `%APPDATA%\XiaHua\`, surviving GitHub Releases updates cleanly (with optional one-click read-only import from legacy XiaHua).
 
 <details>
@@ -155,22 +155,22 @@ Design Boss multi-phase AI state machines, core combat loops, quest branches, an
 
 ## Unified Microkernel Architecture
 
-Built strictly as declarative plugins on top of **DeepSeek Harness (`dsh` v0.3 / Cordis microkernel)** with **zero modifications to upstream runtime source**, enabling seamless upstream upgrades:
+**DeepSeek Harness (DSH)** hosts sessions and tools. XiaHua adds game design features through Cordis plugins and keeps upstream source unchanged. Electron hosts the four main pages.
 
 ```mermaid
 flowchart LR
   Shell["Electron Workbench Shell<br/>Branch Switcher · Tray · Native CDP Controller"] --> DSH["DeepSeek Harness Microkernel (v0.3)<br/>Sessions · Game Designer Mode · Schedule · Office"]
-  Shell --> Univer["Standalone Univer Workbench (v1.6)<br/>Only Mine · 3-Way Merge · Green Update Dot"]
-  Shell --> Flowchart["Standalone Flowchart Workbench<br/>Live AI Hot-Reload · Dagre · Green Update Dot"]
+  Shell --> Univer["Standalone Univer Workbench<br/>Only Mine · 3-Way Merge · Green Update Dot"]
+  Shell --> Flowchart["React Flow Workbench<br/>Live AI Hot-Reload · Dagre · Green Update Dot"]
   Shell --> Browser["Standalone Real Browser<br/>Persistent Login · Native CDP · Green Update Dot"]
   DSH --> P1["Spreadsheet Suite<br/>Cross-Table Index · Lossless OOXML · Surgical Diff"]
   DSH --> P2["Knowledge & Memory<br/>3-Tier Virtual KB · Progressive Disclosure · AutoDream"]
   DSH --> P3["Engines & Branches<br/>UE · Unity · Godot · Cocos On-Demand MCP"]
-  DSH --> P4["Designer Extensions<br/>Hot-Reload Skills · React Flow · Free Multi-Search"]
+  DSH --> P4["Designer Extensions<br/>Hot-Reload Skills · Flowchart Tool · Free Multi-Search"]
   P1 & P2 & P3 & P4 --> Data["%APPDATA%/XiaHua/<br/>Settings · KB · Skills · Memory · Backups (Update-Safe)"]
 ```
 
-See [Doc/ARCHITECTURE.md](Doc/ARCHITECTURE.md) for module boundaries, IPC protocols, and plugin authoring guides.
+See the [architecture guide](Doc/ARCHITECTURE.md) for page communication, data locations and plugin entry points.
 
 ---
 
@@ -184,26 +184,14 @@ See [Doc/ARCHITECTURE.md](Doc/ARCHITECTURE.md) for module boundaries, IPC protoc
 
 ### Option 2: Run & Package from Source
 
-Prerequisites: Node.js 24+, Git.
+Clone the repository with its upstream submodule in PowerShell.
 
 ```powershell
 git clone --recurse-submodules https://github.com/gumustudio/XiaHuaAgentForGameDesigner.git
-cd XiaHuaAgentForGameDesigner\MainBranche
-
-cd deepseek-harness
-corepack pnpm install --frozen-lockfile
-$env:DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER = "1"
-corepack pnpm run build:artifacts
-cd ..
-
-.\start-desktop.bat
-
-# Optional: audit upstream DeepSeek Harness / Univer versions or build Windows installer
-cd xiahua-desktop
-npm install
-npm run check:upstream
-npm run dist:win
+Set-Location XiaHuaAgentForGameDesigner\MainBranche
 ```
+
+Follow the [build instructions](MainBranche/README.md) for Node.js requirements, initial setup and packaging. Run `.\start-desktop.ps1` after the first build.
 
 ---
 

@@ -1,50 +1,38 @@
-# XiaHua Developer Workspace (`MainBranche`)
+# 虾滑开发与打包 · Windows x64
 
-基于 **DeepSeek Harness (`dsh`)** 与开源 **Univer** 构建的虾滑（XiaHua）源码开发与打包主干目录。
+目录分工、四个工作台与数据路径见[架构说明](../Doc/ARCHITECTURE.md)。上游 `deepseek-harness/` 是只读子模块。虾滑插件通过 [cordis.patch.yml](xiahua/cordis.patch.yml) 注册，桌面脚本见 [package.json](xiahua-desktop/package.json)。
 
-## 目录结构
+## 首次构建
 
-- `deepseek-harness/`：上游 [deepseek-ai/deepseek-harness](https://github.com/deepseek-ai/deepseek-harness) 只读子模块（零魔改）。
-- `xiahua/cordis.patch.yml`：便携式插件、预设与模型覆盖层配置（使用 `__XIAHUA_PLUGINS__` 占位符，由 `runtime-patch.cjs` 启动时展开）。
-- `xiahua/scripts/`：
-  - `xiahua-paths.cjs` / `xiahua-paths.ts`：统一将全部用户可写数据收拢至 `%APPDATA%\XiaHua\`（支持 `XIAHUA_USER_DATA_DIR` 隔离覆盖）。
-  - `runtime-patch.cjs`：按当前工作区或安装目录动态生成 `$XIAHUA_DATA_DIR/runtime-cordis.patch.yml`。
-  - `bootstrap-profile.cjs`：Web Profile 幂等首启引导（启用 8 个官方内置可选包、预置社区插件市场源与 `dsh-mermaid` / `dsh-smart-charts`）。
-- `xiahua/skills/`：9 个内置只读游戏策划与四大引擎专属技能（`xiahua-plugin-dev`、`self-evolution`、`find-skills`、`skill-creator`、`game-table-workflow`、`ue-designer`、`unity-designer`、`godot-designer`、`cocos-designer`）。
-- `xiahua/plugins/`：全部 12 个原生插件（`xiahua-bootstrap`、`xiahua-brand`、`xiahua-designer-context`、`xiahua-settings`、`xiahua-about`、`xiahua-skill-manager`、`xiahua-browser`、`xiahua-flowchart`、`xiahua-web-search`、`xiahua-tables`、`xiahua-memory`、`xiahua-game-engines`）。
-- `xiahua-desktop/`：Electron 桌面壳、开源 Univer 独立表格工作台（`tables-editor/`）、Node 表格安全网关（`tables-backend/`）与 Windows NSIS 一键打包脚本（`scripts/package-win.mjs`）。
-- `.env`（本地 gitignored，模板见 `.env.example`）：本地可选环境变量与端口配置。
-
-## 本地源码运行
-
-### 1. 构建上游产物（首次）
+克隆时带上 `--recurse-submodules`。准备 Git 和带 npm 的 Node.js（`^24.22.3 || >=26.13.1`）。Node.js 要求与 pnpm 版本以 `deepseek-harness/package.json` 为准。在 `MainBranche/` 打开 PowerShell，执行以下命令。
 
 ```powershell
-cd deepseek-harness
-npx.cmd -y pnpm@11.28.5 install
+Set-Location deepseek-harness
+$pnpmSpec = (Get-Content -LiteralPath package.json -Raw | ConvertFrom-Json).packageManager
+npx.cmd --yes $pnpmSpec install --frozen-lockfile
 $env:DSH_EXPERIMENTAL_TYPESCRIPT_COMPILER = "1"
 .\node_modules\.bin\pnpm.cmd run build:artifacts
-cd ..
+Set-Location ..
+npm.cmd ci --prefix .\xiahua\plugins\xiahua-flowchart
+npm.cmd ci --prefix .\xiahua-desktop
 ```
 
-### 2. 启动桌面端 / 本地 Web
+## 本地运行
 
-```powershell
-# 桌面端（推荐）
-.\start-desktop.bat
+在 `MainBranche/` 运行 `.\start-desktop.ps1` 启动桌面端，或用 `.\start-web.bat` 单独启动 DSH Web 服务。端口等可选配置见 [.env.example](.env.example)。
 
-# 或仅启动本地 Web 服务
-.\start-web.bat
-```
+以下命令在 `MainBranche/xiahua-desktop/` 执行。
 
-## 打包 Windows 安装包（Release）
+| 命令 | 用途 |
+| --- | --- |
+| `npm start` | 直接启动 Electron |
+| `npm run build:tables` / `npm run build:flowchart` | 分别重建 Univer 和 React Flow 前端包 |
+| `npm run check:upstream` | 检查 DSH、Univer、Electron 和 ExcelJS 版本 |
+| `npm run dist:win` | 构建 Windows x64 安装包和 SHA-256 校验文件 |
+| `npm run dist:win:dir` | 只生成解包目录 `dist/win-unpacked/` |
 
-```powershell
-cd xiahua-desktop
-npm install
-npm run dist:win
-```
+## 打包与清理
 
-构建完成后将在 `MainBranche/xiahua-desktop/dist/` 生成：
-- `XiaHua-<version>-Setup-win-x64.exe`（内置独立 Node 24 与精简扁平化 `dsh-runtime`，终端用户零环境依赖开箱即用）
-- `XiaHua-<version>-Setup-win-x64.exe.sha256`
+[打包脚本](xiahua-desktop/scripts/package-win.mjs) 会捆绑当前 Node.js 和精简的 DSH 运行时。生成安装包需要 electron-builder 缓存中的 `makensis.exe` 和 `7za.exe`。构建会清理 `dist/` 下的旧安装包及校验文件，输出 `XiaHua-<version>-Setup-win-x64.exe` 和对应的 `.sha256`。
+
+默认打包后删除解包目录。需保留时用 `npm run dist:win -- --keep-unpacked`。[npm run clean](xiahua-desktop/scripts/clean-artifacts.mjs) 还会删除旧版 `MainBranche/.dsh-home/` 和 `.node-compile-cache/`，执行前请确认旧数据已迁移。
