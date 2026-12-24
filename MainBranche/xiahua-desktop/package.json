@@ -1,6 +1,6 @@
 {
   "name": "xiahua-desktop",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "author": "gumustudio",
   "license": "SEE LICENSE IN ../../LICENSE",
   "description": "虾滑（XiaHua）— 面向游戏策划的 AI Agent 桌面工作台",
@@ -16,13 +16,13 @@
     "postinstall": "node scripts/build-tables-editor.mjs && node scripts/build-flowchart-editor.mjs"
   },
   "devDependencies": {
-    "electron": "45.4.1",
+    "electron": "45.8.2",
     "esbuild": "^0.28.2"
   },
   "dependencies": {
-    "@univerjs/preset-sheets-core": "^1.6.3",
-    "@univerjs/preset-sheets-filter": "^1.6.3",
-    "@univerjs/presets": "^1.6.3",
+    "@univerjs/preset-sheets-core": "^1.7.0",
+    "@univerjs/preset-sheets-filter": "^1.7.0",
+    "@univerjs/presets": "^1.7.0",
     "exceljs": "^4.4.0"
   }
 }

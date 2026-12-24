@@ -25,7 +25,7 @@ const APP_PKG = (() => {
     return {};
   }
 })();
-const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.2.2';
+const APP_VERSION = typeof APP_PKG.version === 'string' && APP_PKG.version.trim() ? APP_PKG.version.trim() : '1.2.3';
 
 const { ensureWebProfileSeeded } = require(path.join(XIAHUA_DIR, 'scripts', 'bootstrap-profile.cjs'));
 const { materializeRuntimePatch } = require(path.join(XIAHUA_DIR, 'scripts', 'runtime-patch.cjs'));
