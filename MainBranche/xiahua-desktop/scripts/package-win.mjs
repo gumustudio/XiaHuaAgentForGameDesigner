@@ -489,6 +489,7 @@ function sha256File(filePath) {
 
 function main() {
   const skipCleanStaging = process.argv.includes('--keep-staging');
+  const keepUnpacked = process.argv.includes('--keep-unpacked');
   const reuseStaging = process.argv.includes('--reuse-staging');
   const dirOnly = process.argv.includes('--dir');
 
@@ -508,8 +509,13 @@ function main() {
 
   fs.mkdirSync(DIST_ROOT, { recursive: true });
   fs.rmSync(path.join(DIST_ROOT, 'win-unpacked'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
-  fs.rmSync(path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe`), { force: true, maxRetries: 5, retryDelay: 300 });
-  fs.rmSync(path.join(DIST_ROOT, `XiaHua-${APP_VERSION}-Setup-win-x64.exe.sha256`), { force: true, maxRetries: 5, retryDelay: 300 });
+  fs.rmSync(path.join(DIST_ROOT, 'builder-debug.yml'), { force: true });
+  // 清理历史版本的旧安装包，避免 dist/ 随版本迭代堆积数百 MB 旧包
+  for (const ent of fs.readdirSync(DIST_ROOT, { withFileTypes: true })) {
+    if (ent.isFile() && /^XiaHua-.*-Setup-win-x64\.exe(\.sha256)?$/i.test(ent.name)) {
+      fs.rmSync(path.join(DIST_ROOT, ent.name), { force: true, maxRetries: 5, retryDelay: 300 });
+    }
+  }
   if (reuseStaging && fs.existsSync(path.join(dshRuntimeOut, 'lib', 'bin.js'))) {
     console.log('[reuse-staging] 复用已有 dsh-runtime，仅刷新 xiahua 与 runtime');
     stageXiaHuaAssets(xiahuaOut);
@@ -673,6 +679,12 @@ exports.default = async function afterPack(context) {
 
   if (!skipCleanStaging) {
     fs.rmSync(STAGING_ROOT, { recursive: true, force: true });
+  }
+  // 完整安装包已打包完毕时，默认自动清理 ~850 MB 的中间解包目录与调试清单（如需冒烟测试可加 --keep-unpacked）
+  if (!dirOnly && !keepUnpacked) {
+    fs.rmSync(path.join(DIST_ROOT, 'win-unpacked'), { recursive: true, force: true, maxRetries: 5, retryDelay: 300 });
+    fs.rmSync(path.join(DIST_ROOT, 'builder-debug.yml'), { force: true });
+    console.log('[cleanup] 已自动清理中间解包目录 dist/win-unpacked 与 builder-debug.yml（如需保留请加 --keep-unpacked）');
   }
 }
 

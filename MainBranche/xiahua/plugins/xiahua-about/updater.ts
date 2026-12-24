@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import {
-  createWriteStream, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
+  createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync,
 } from 'node:fs'
 import { basename, dirname, extname, join, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -486,6 +486,47 @@ export class XiaHuaUpdaterService {
     this.statePath = this.runtimeInfo.statePath
     this.updatesDir = this.runtimeInfo.updatesDir
     this.state = this.loadState()
+    this.pruneStaleUpdates()
+  }
+
+  /**
+   * 自动清理已安装完成的历史更新包目录（版本 <= 当前运行版本）及残留 .part 碎片，
+   * 避免 AppData/XiaHua/updates 随版本迭代持续堆积数百 MB 废旧安装包。
+   */
+  pruneStaleUpdates(keepTag?: string): number {
+    if (!existsSync(this.updatesDir)) return 0
+    let removedCount = 0
+    try {
+      const currentVer = this.runtimeInfo.appVersion
+      for (const ent of readdirSync(this.updatesDir, { withFileTypes: true })) {
+        const full = join(this.updatesDir, ent.name)
+        if (keepTag && ent.name === keepTag) continue
+        if (ent.isFile() && /\.part-/i.test(ent.name)) {
+          try { rmSync(full, { force: true }); removedCount++ } catch { /* ignore */ }
+          continue
+        }
+        if (ent.isDirectory()) {
+          const isInstalledOrOlder = compareSemver(ent.name, currentVer) <= 0
+          const isSupersededByNewDownload = Boolean(keepTag && ent.name !== keepTag)
+          if (isInstalledOrOlder || isSupersededByNewDownload) {
+            try { rmSync(full, { recursive: true, force: true }); removedCount++ } catch { /* ignore */ }
+          }
+        }
+      }
+      if (
+        this.state.downloadedFile
+        && (
+          !existsSync(this.state.downloadedFile.filePath)
+          || compareSemver(this.state.downloadedFile.version, currentVer) <= 0
+        )
+      ) {
+        this.state.downloadedFile = null
+        this.saveState()
+      }
+    } catch {
+      // ignore cleanup failures
+    }
+    return removedCount
   }
 
   private loadState(): UpdatePersistedState {
@@ -755,6 +796,8 @@ export class XiaHuaUpdaterService {
     }
 
     mkdirSync(targetDir, { recursive: true })
+    // 下载新版本前同步清理已过时的旧版本缓存目录，确保 updates/ 下至多保留当前待安装版本
+    this.pruneStaleUpdates(safeTag)
     const partPath = `${targetPath}.part-${process.pid}-${Date.now()}`
 
     const abortController = new AbortController()
